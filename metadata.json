@@ -1,0 +1,6 @@
+{
+  "name": "Cargo Gridlock",
+  "description": "Tactile 8x8 magnetic cargo block puzzle with realistic mechanical snap haptics, multi-axis line hoists, and an adaptive Near-Miss Piece Director.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
