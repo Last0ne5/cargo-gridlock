@@ -29,7 +29,7 @@ import {
   NearMissRevivalModal,
   SimulatedRewardAdModal,
 } from './components/NearMissModals';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallUI';
+import { OfflineIndicator } from './components/PWAInstallUI';
 import {
   Volume2,
   VolumeX,
@@ -43,21 +43,18 @@ import {
 } from 'lucide-react';
 
 export default function App() {
-  // Core Game Shell State
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [gameMode, setGameMode] = useState<GameMode>('MANIFEST_CAMPAIGN');
   const [levelIndex, setLevelIndex] = useState<number>(0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
 
-  // Board & Dock State
   const [grid, setGrid] = useState<GridCell[][]>(() =>
     createGridForLevel(MANIFEST_LEVELS[0])
   );
   const [dockPieces, setDockPieces] = useState<Array<CargoPiece | null>>([]);
   const [selectedPieceIndex, setSelectedPieceIndex] = useState<number | null>(null);
 
-  // Drag & Magnetic Snap Preview State
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragPointerPos, setDragPointerPos] = useState<{ x: number; y: number } | null>(null);
   const [hoverPlacement, setHoverPlacement] = useState<{
@@ -68,7 +65,6 @@ export default function App() {
     clearedCols: number[];
   } | null>(null);
 
-  // Score, Progression & Tactile Juice State
   const [score, setScore] = useState<number>(0);
   const [highScore, setHighScore] = useState<number>(4850);
   const [linesClearedInLevel, setLinesClearedInLevel] = useState<number>(0);
@@ -79,9 +75,7 @@ export default function App() {
   const [boardShake, setBoardShake] = useState<'NONE' | 'SNAP' | 'HOIST' | 'JAM'>('NONE');
   const [callouts, setCallouts] = useState<FloatingCallout[]>([]);
 
-  // Silent Adaptive Near-Miss Pacing & Reward Ad Loop State (Always uses ADAPTIVE_NEAR_MISS)
   const [traysDealt, setTraysDealt] = useState<number>(1);
-  const [adsWatchedCount, setAdsWatchedCount] = useState<number>(0);
   const [euphoriaTraysLeft, setEuphoriaTraysLeft] = useState<number>(0);
   const [nearMissAnalysis, setNearMissAnalysis] = useState<NearMissAnalysis | null>(null);
   const [pendingAdReward, setPendingAdReward] = useState<AdRewardType>('PRECISION_FIT_SWAP');
@@ -98,7 +92,6 @@ export default function App() {
     [gameMode, levelIndex]
   );
 
-  // Calculate Manifest Quota Completion Percentage (0 - 100%)
   const quotaCompletionPercent = useMemo(() => {
     if (!currentLevel) {
       const modLines = linesClearedInLevel % 15;
@@ -113,7 +106,7 @@ export default function App() {
     (text: string, subtext: string | undefined, color: string) => {
       const id = `callout_${Date.now()}_${Math.random()}`;
       setCallouts((prev) => [
-        ...prev.slice(-3),
+        ...prev.slice(-2),
         {
           id,
           x: 50,
@@ -126,12 +119,11 @@ export default function App() {
       ]);
       setTimeout(() => {
         setCallouts((prev) => prev.filter((c) => c.id !== id));
-      }, 1350);
+      }, 1250);
     },
     []
   );
 
-  // Initialize or Reset a Level / Run (Always uses ADAPTIVE_NEAR_MISS invisibly)
   const startNewSession = useCallback(
     (targetMode: GameMode, targetLevelIdx: number = 0) => {
       const lvl =
@@ -260,17 +252,17 @@ export default function App() {
         soundEngine.playLineHoist(linesCount, nextStreak, isAllClear);
         setBoardShake('HOIST');
         const label = isAllClear
-          ? 'FULL DECK SWEEP!'
+          ? 'ALL CLEAR!'
           : linesCount >= 3
-          ? `MEGA HOIST ×${linesCount}!`
+          ? `MEGA ×${linesCount}!`
           : linesCount === 2
-          ? 'DOUBLE LINE HOIST!'
+          ? 'DOUBLE CLEAR!'
           : nextStreak > 1
-          ? `STREAK ×${nextStreak} LOCK!`
-          : 'FREIGHT LINE HOISTED!';
+          ? `COMBO ×${nextStreak}!`
+          : 'LINE CLEARED!';
         spawnFloatingCallout(
           label,
-          `+${gainedPoints.toLocaleString()} PTS`,
+          `+${gainedPoints.toLocaleString()}`,
           isAllClear || linesCount >= 2 ? '#FACC15' : '#34D399'
         );
       } else {
@@ -531,7 +523,6 @@ export default function App() {
   }, [gameMode, gameState, handleRotateBooster, startNewSession]);
 
   const handleCompleteRewardAd = useCallback(() => {
-    setAdsWatchedCount((c) => c + 1);
     setEuphoriaTraysLeft(2);
 
     if (pendingAdReward === 'BONUS_ROTATE_PACK') {
@@ -564,11 +555,7 @@ export default function App() {
 
       setDockPieces(nextDock);
       setNearMissAnalysis(null);
-      spawnFloatingCallout(
-        'CUSTOM-FIT RESCUE UNLOCKED!',
-        'Drop glowing module to hoist waiting lines',
-        '#34D399'
-      );
+      spawnFloatingCallout('PERFECT PIECE READY!', undefined, '#34D399');
       setGameState('PLAYING');
       return;
     }
@@ -606,7 +593,7 @@ export default function App() {
       setGrid(nextGrid);
       setDockPieces(updatedDock);
       setNearMissAnalysis(null);
-      spawnFloatingCallout('3×3 CRANE AIRLIFT COMPLETE!', 'Central cargo bay cleared', '#38BDF8');
+      spawnFloatingCallout('3×3 CLEARED!', undefined, '#38BDF8');
       setGameState('PLAYING');
     }
   }, [dockPieces, grid, nearMissAnalysis, pendingAdReward, spawnFloatingCallout]);
@@ -642,241 +629,112 @@ export default function App() {
   }, [nearMissAnalysis]);
 
   // ============================================================================
-  // 1. TITLE SCREEN (Full-Viewport Mobile-Ready Game Shell)
+  // 1. SIMPLE, ATTRACTIVE MOBILE TITLE SCREEN
   // ============================================================================
   if (gameState === 'TITLE_MENU') {
     return (
-      <main className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex items-center justify-center select-none">
+      <main className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col items-center justify-center px-6 select-none">
         <OfflineIndicator />
 
+        {/* Atmospheric Twilight Port Backdrop */}
         {!heroImgFailed ? (
           <img
             src="/src/assets/images/cargo_port_hero_backdrop_1795029092961.jpg"
-            alt="Automated maritime cargo port deck at twilight"
+            alt="Cargo Port Backdrop"
             referrerPolicy="no-referrer"
             onError={() => setHeroImgFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover object-center scale-105 transition-transform duration-1000"
+            className="absolute inset-0 w-full h-full object-cover object-center"
           />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0F172A]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0F172A] via-[#1E293B] to-[#0F172A]" />
         )}
 
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/85 to-slate-950/50" />
+        {/* Measured Contrast Scrim */}
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/55" />
 
-        <div className="relative z-10 w-full max-w-6xl mx-auto px-6 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          {/* Left Column: Bespoke SVG Title Lockup, Mode Selection & Primary Start CTA */}
-          <div className="lg:col-span-7 space-y-6">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-xs font-mono-tabular text-amber-400 tracking-wider">
-                <span>AUTOMATED FREIGHT PUZZLE</span>
-                <span aria-hidden="true">·</span>
-                <span>ZERO-TIMER 8×8 DECK</span>
+        {/* Clean Centered Hero Column */}
+        <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center space-y-7">
+          {/* Tactile 2×2 Cargo Block Emblem + Title Lockup */}
+          <div className="flex flex-col items-center space-y-4">
+            <div className="grid grid-cols-2 gap-2 p-3 bg-slate-900/90 border border-slate-700/80 rounded-2xl shadow-2xl">
+              <div className="w-12 h-12">
+                <CargoTileSVG colorId="CYAN" ribStyle="CORRUGATED" />
               </div>
+              <div className="w-12 h-12">
+                <CargoTileSVG colorId="AMBER" ribStyle="TANK" isAnchorCrate={true} />
+              </div>
+              <div className="w-12 h-12">
+                <CargoTileSVG colorId="EMERALD" ribStyle="BATTERY" isTelegraphClear={true} />
+              </div>
+              <div className="w-12 h-12">
+                <CargoTileSVG colorId="RUST" ribStyle="HAZARD" />
+              </div>
+            </div>
 
-              <svg
-                viewBox="0 0 540 86"
-                className="w-full max-w-lg h-auto block"
-                aria-label="Cargo Gridlock"
+            <svg
+              viewBox="0 0 360 54"
+              className="w-72 sm:w-80 h-auto block"
+              aria-label="Cargo Gridlock"
+            >
+              <text
+                x="180"
+                y="42"
+                textAnchor="middle"
+                fill="#FFFFFF"
+                fontFamily="Oswald, sans-serif"
+                fontWeight="700"
+                fontSize="44"
+                letterSpacing="2.5"
               >
-                <path
-                  d="M4 22 L4 6 L22 6 M536 22 L536 6 L518 6 M4 64 L4 80 L22 80 M536 64 L536 80 L518 80"
-                  fill="none"
-                  stroke="#F59E0B"
-                  strokeWidth="3"
-                />
-                <g transform="translate(18, 16)">
-                  <rect
-                    x="0"
-                    y="0"
-                    width="24"
-                    height="24"
-                    rx="3"
-                    fill="#0284C7"
-                    stroke="#38BDF8"
-                    strokeWidth="2"
-                  />
-                  <rect
-                    x="28"
-                    y="0"
-                    width="24"
-                    height="24"
-                    rx="3"
-                    fill="#D97706"
-                    stroke="#FBBF24"
-                    strokeWidth="2"
-                  />
-                  <rect
-                    x="0"
-                    y="28"
-                    width="24"
-                    height="24"
-                    rx="3"
-                    fill="#059669"
-                    stroke="#34D399"
-                    strokeWidth="2"
-                  />
-                  <rect
-                    x="28"
-                    y="28"
-                    width="24"
-                    height="24"
-                    rx="3"
-                    fill="none"
-                    stroke="#FACC15"
-                    strokeWidth="2"
-                    strokeDasharray="4 3"
-                  />
-                </g>
-                <text
-                  x="86"
-                  y="46"
-                  fill="#F8FAFC"
-                  fontFamily="Oswald, sans-serif"
-                  fontWeight="700"
-                  fontSize="44"
-                  letterSpacing="2"
-                >
-                  CARGO GRIDLOCK
-                </text>
-                <text
-                  x="88"
-                  y="70"
-                  fill="#94A3B8"
-                  fontFamily="JetBrains Mono, monospace"
-                  fontWeight="600"
-                  fontSize="13"
-                  letterSpacing="1.5"
-                >
-                  TACTILE MAGNETIC SNAP &amp; FREIGHT DECK PUZZLE
-                </text>
-              </svg>
+                CARGO GRIDLOCK
+              </text>
+            </svg>
 
-              <p className="text-sm sm:text-base text-slate-300 max-w-xl leading-relaxed">
-                Drag and snap heavy magnetized shipping containers into the 8×8 steel hold. Lock
-                corner pins with realistic mechanical haptics and hoist full horizontal or vertical
-                freight lines to clear the port manifest.
-              </p>
-            </div>
-
-            {/* Game Mode Selector */}
-            <div className="space-y-2 max-w-xl">
-              <div className="text-xs font-semibold text-slate-400">
-                Select Freight Operation Mode
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  onClick={() => setGameMode('MANIFEST_CAMPAIGN')}
-                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    gameMode === 'MANIFEST_CAMPAIGN'
-                      ? 'bg-slate-900/95 border-amber-400 text-white shadow-lg'
-                      : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="font-display text-base font-bold tracking-wide text-amber-400">
-                    01. MANIFEST CAMPAIGN
-                  </div>
-                  <div className="text-xs text-slate-300 mt-1">
-                    Clear progressive port line quotas &amp; bolted anchor crates across 4 global
-                    terminals.
-                  </div>
-                </button>
-
-                <button
-                  onClick={() => setGameMode('ENDLESS_SURGE')}
-                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    gameMode === 'ENDLESS_SURGE'
-                      ? 'bg-slate-900/95 border-cyan-400 text-white shadow-lg'
-                      : 'bg-slate-900/50 border-slate-800 text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="font-display text-base font-bold tracking-wide text-cyan-400">
-                    02. ENDLESS FREIGHT SURGE
-                  </div>
-                  <div className="text-xs text-slate-300 mt-1">
-                    Pure timer-free 8×8 survival. Chain multi-line hoists and full-deck sweeps.
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Primary Start CTA & Mobile PWA Install Button */}
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                onClick={() => startNewSession(gameMode, 0)}
-                className="px-7 py-3.5 bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-display text-lg font-bold tracking-wide rounded-xl shadow-xl transition-all flex items-center gap-2.5 cursor-pointer whitespace-nowrap"
-              >
-                <Play className="w-5 h-5 fill-current" />
-                <span>START LOADING</span>
-              </button>
-
-              <PWAInstallButton />
-            </div>
-
-            {/* Single Flat Control-Hint Line */}
-            <div className="pt-1 text-xs text-slate-400 font-mono-tabular">
-              Drag or Tap Cargo Module to Grid · Clear Full Rows &amp; Columns · R Rotate Module ·
-              Esc Pause
+            {/* Clean Unboxed High Score Readout */}
+            <div className="flex items-center gap-2 text-sm text-amber-400 font-mono-tabular font-semibold">
+              <Trophy className="w-4 h-4" />
+              <span>BEST SCORE: {highScore.toLocaleString()}</span>
             </div>
           </div>
 
-          {/* Right Column: Live Tactile Hardware & Freight Deck Mechanics Breakdown Card */}
-          <div className="hidden lg:block lg:col-span-5">
-            <div className="p-6 bg-slate-900/90 border border-slate-800 rounded-2xl shadow-2xl space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <span className="font-display text-sm tracking-wider text-slate-200 font-semibold">
-                  MAGNETIC DECK ARCHITECTURE
-                </span>
-                <span className="font-mono-tabular text-xs text-emerald-400">
-                  60FPS HAPTIC SNAP
-                </span>
-              </div>
+          {/* Simple 2-Button Mode Switcher */}
+          <div className="w-full grid grid-cols-2 gap-2 p-1.5 bg-slate-900/90 border border-slate-800 rounded-xl">
+            <button
+              onClick={() => setGameMode('MANIFEST_CAMPAIGN')}
+              className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                gameMode === 'MANIFEST_CAMPAIGN'
+                  ? 'bg-amber-500 text-slate-950 shadow-md'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Level Campaign
+            </button>
+            <button
+              onClick={() => setGameMode('ENDLESS_SURGE')}
+              className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                gameMode === 'ENDLESS_SURGE'
+                  ? 'bg-cyan-400 text-slate-950 shadow-md'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Classic Endless
+            </button>
+          </div>
 
-              <div className="grid grid-cols-4 gap-2.5 p-3.5 bg-slate-950/90 border border-slate-800/80 rounded-xl">
-                <div className="aspect-square">
-                  <CargoTileSVG colorId="CYAN" ribStyle="CORRUGATED" />
-                </div>
-                <div className="aspect-square">
-                  <CargoTileSVG colorId="AMBER" ribStyle="TANK" isAnchorCrate={true} />
-                </div>
-                <div className="aspect-square">
-                  <CargoTileSVG colorId="RUST" ribStyle="HAZARD" />
-                </div>
-                <div className="aspect-square">
-                  <CargoTileSVG
-                    colorId="EMERALD"
-                    ribStyle="BATTERY"
-                    isTelegraphClear={true}
-                  />
-                </div>
-              </div>
+          {/* Big Primary Play Button */}
+          <div className="w-full">
+            <button
+              onClick={() => startNewSession(gameMode, 0)}
+              className="w-full py-4 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 active:scale-[0.98] text-slate-950 font-display text-2xl font-bold tracking-wider rounded-2xl shadow-2xl transition-all flex items-center justify-center gap-3 cursor-pointer"
+            >
+              <Play className="w-6 h-6 fill-current" />
+              <span>PLAY NOW</span>
+            </button>
+          </div>
 
-              <div className="space-y-3 text-xs text-slate-300">
-                <div className="flex items-start gap-3">
-                  <span className="font-mono-tabular text-amber-400 font-bold">01.</span>
-                  <div>
-                    <span className="font-semibold text-white">Magnetic Socket Telegraphing:</span>{' '}
-                    Hovering a placement that completes a row or column locks all 8 containers in
-                    glowing emerald before release.
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="font-mono-tabular text-amber-400 font-bold">02.</span>
-                  <div>
-                    <span className="font-semibold text-white">Multi-Axis Pneumatic Hoists:</span>{' '}
-                    Clear intersecting rows and columns simultaneously to trigger high-voltage
-                    streak multipliers.
-                  </div>
-                </div>
-                <div className="flex items-start gap-3">
-                  <span className="font-mono-tabular text-amber-400 font-bold">03.</span>
-                  <div>
-                    <span className="font-semibold text-white">Emergency Port Dispatch:</span>{' '}
-                    Use Rotate Boosters, 3×3 Crane Airlifts, or Custom-Fit Module Swaps when the
-                    cargo hold reaches critical capacity.
-                  </div>
-                </div>
-              </div>
-            </div>
+          {/* Single Flat Control-Hint Line */}
+          <div className="text-xs text-slate-400">
+            Drag blocks to grid · Fill rows or columns to clear
           </div>
         </div>
       </main>
@@ -884,67 +742,31 @@ export default function App() {
   }
 
   // ============================================================================
-  // 2. ACTIVE GAMEPLAY & OVERLAYS (Low-Occlusion Perimeter HUD + 8x8 Deck)
+  // 2. CLEAN, DISTRACTION-FREE GAMEPLAY VIEW
   // ============================================================================
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col justify-between select-none">
       <OfflineIndicator />
       <ParticleCanvas ref={particleRef} />
 
-      {/* PERIMETER TOP TELEMETRY & HUD BAR */}
-      <header className="relative z-30 w-full max-w-4xl mx-auto px-4 pt-3 pb-1 flex flex-wrap items-center justify-between gap-3">
-        {/* Left Cluster: Brand Title + Active Sector / Manifest Progress */}
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setGameState('TITLE_MENU')}
-            className="font-display text-lg font-bold tracking-wider text-white hover:text-amber-400 transition-colors cursor-pointer whitespace-nowrap"
-          >
-            CARGO GRIDLOCK
-          </button>
-          <span className="text-slate-600" aria-hidden="true">
-            /
-          </span>
-          <div className="text-xs text-slate-300 font-mono-tabular truncate max-w-[230px] sm:max-w-xs">
-            {currentLevel
-              ? `LVL 0${currentLevel.levelNumber} · ${linesClearedInLevel}/${currentLevel.targetLines} LINES (${quotaCompletionPercent}%)`
-              : `ENDLESS SURGE · ${totalLinesCleared} LINES`}
-          </div>
+      {/* MINIMAL PERIMETER TOP BAR */}
+      <header className="relative z-30 w-full max-w-md mx-auto px-4 pt-3 pb-1 flex items-center justify-between">
+        {/* Best Score */}
+        <div className="flex items-center gap-1.5 text-amber-400 font-mono-tabular">
+          <Trophy className="w-4 h-4 shrink-0" />
+          <span className="text-sm font-bold">{highScore.toLocaleString()}</span>
         </div>
 
-        {/* Center Cluster: Tabular Score & Streak Readout */}
-        <div className="flex items-center gap-4 bg-slate-900/90 border border-slate-800 px-3.5 py-1.5 rounded-lg font-mono-tabular">
-          <div>
-            <span className="text-[11px] text-slate-400 mr-1.5">SCORE</span>
-            <span className="text-sm font-bold text-white">{score.toLocaleString()}</span>
-          </div>
-          <span className="text-slate-700" aria-hidden="true">
-            ·
-          </span>
-          <div>
-            <span className="text-[11px] text-slate-400 mr-1.5">BEST</span>
-            <span className="text-sm font-semibold text-slate-300">
-              {highScore.toLocaleString()}
-            </span>
-          </div>
-          {comboStreak > 0 && (
-            <>
-              <span className="text-slate-700" aria-hidden="true">
-                ·
-              </span>
-              <span className="text-xs font-bold text-amber-400">
-                STREAK ×{comboStreak}
-              </span>
-            </>
-          )}
+        {/* Center Main Score */}
+        <div className="font-mono-tabular text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+          {score.toLocaleString()}
         </div>
 
-        {/* Right Cluster: Mobile PWA Install Button, Audio Mute & Pause */}
+        {/* Audio & Pause Controls */}
         <div className="flex items-center gap-1.5">
-          <PWAInstallButton compact />
-
           <button
             onClick={handleToggleMute}
-            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 hover:text-white cursor-pointer"
+            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
             aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
           >
             {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
@@ -952,7 +774,7 @@ export default function App() {
 
           <button
             onClick={() => setGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')}
-            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-lg text-slate-300 hover:text-white cursor-pointer"
+            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
             aria-label="Pause Game"
           >
             <Pause className="w-4 h-4" />
@@ -960,33 +782,29 @@ export default function App() {
         </div>
       </header>
 
-      {/* Manifest Quota Progress Strip */}
-      <div className="w-full max-w-md mx-auto px-4">
-        <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono-tabular mb-1">
-          <span>
-            {currentLevel ? currentLevel.portName : 'ENDLESS FREIGHT DECK'}
-          </span>
-          <span className={quotaCompletionPercent >= 85 ? 'text-amber-400 font-semibold' : 'text-slate-300'}>
-            QUOTA SYNC · {quotaCompletionPercent}%
-          </span>
+      {/* Clean Progress Bar (For Campaign Mode) */}
+      {currentLevel && (
+        <div className="w-full max-w-md mx-auto px-4">
+          <div className="flex items-center justify-between text-xs text-slate-400 font-mono-tabular mb-1">
+            <span>LEVEL {currentLevel.levelNumber}</span>
+            <span className="text-emerald-400 font-semibold">
+              {linesClearedInLevel} / {currentLevel.targetLines} LINES
+            </span>
+          </div>
+          <div className="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+            <div
+              className="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-300"
+              style={{ width: `${Math.min(100, quotaCompletionPercent)}%` }}
+            />
+          </div>
         </div>
-        <div className="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-          <div
-            className={`h-full transition-all duration-300 ${
-              quotaCompletionPercent >= 85
-                ? 'bg-gradient-to-r from-emerald-500 via-amber-400 to-amber-300'
-                : 'bg-emerald-500'
-            }`}
-            style={{ width: `${Math.min(100, quotaCompletionPercent)}%` }}
-          />
-        </div>
-      </div>
+      )}
 
-      {/* CENTER PLAYFIELD: 8×8 MAGNETIZED STEEL CARGO GRID */}
-      <main className="relative flex-1 flex flex-col items-center justify-center px-4 py-2">
+      {/* CENTER PLAYFIELD: 8×8 CARGO GRID */}
+      <main className="relative flex-1 flex flex-col items-center justify-center px-4 py-1">
         <div
           ref={boardRef}
-          className={`relative w-full max-w-[416px] sm:max-w-[448px] aspect-square bg-[#161F30] p-2.5 rounded-2xl border-2 shadow-2xl transition-transform duration-100 ${
+          className={`relative w-full max-w-[410px] sm:max-w-[440px] aspect-square bg-[#161F30] p-2.5 rounded-2xl border-2 shadow-2xl transition-transform duration-100 ${
             boardShake === 'HOIST'
               ? 'scale-[1.02] border-emerald-400/70'
               : boardShake === 'SNAP'
@@ -996,7 +814,7 @@ export default function App() {
               : 'border-slate-700/90'
           }`}
         >
-          {/* Floating Combo & Rescue Callouts */}
+          {/* Floating Combo Callouts */}
           <div className="absolute inset-0 pointer-events-none z-30 flex flex-col items-center justify-center">
             {callouts.map((c) => (
               <div
@@ -1004,7 +822,7 @@ export default function App() {
                 className="px-4 py-2 rounded-xl bg-slate-950/90 border border-slate-700 shadow-2xl text-center animate-bounce"
               >
                 <div
-                  className="font-display text-lg sm:text-xl font-bold tracking-wide"
+                  className="font-display text-xl font-bold tracking-wide"
                   style={{ color: c.color }}
                 >
                   {c.text}
@@ -1018,7 +836,7 @@ export default function App() {
             ))}
           </div>
 
-          {/* 8×8 Recessed Steel Socket Grid */}
+          {/* 8×8 Socket Grid */}
           <div className="w-full h-full grid grid-cols-8 grid-rows-8 gap-1.5">
             {grid.map((row, rIdx) =>
               row.map((cell, cIdx) => {
@@ -1063,18 +881,14 @@ export default function App() {
                         ? 'bg-amber-500/25 ring-2 ring-amber-400 animate-pulse-fast'
                         : 'bg-[#0F172A]/90 hover:bg-slate-900 border border-slate-800/80'
                     }`}
-                    aria-label={`Deck socket row ${rIdx + 1} column ${cIdx + 1}`}
+                    aria-label={`Row ${rIdx + 1} Column ${cIdx + 1}`}
                   >
-                    {!cell.occupied && !isGhostCell && (
-                      <div
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isNearMissSocket ? 'bg-amber-400 scale-150' : 'bg-slate-800'
-                        }`}
-                      />
-                    )}
-
                     {cell.occupied && cell.colorId && cell.ribStyle && (
-                      <div className={cell.justSnapped ? 'w-full h-full animate-bolt-snap' : 'w-full h-full'}>
+                      <div
+                        className={
+                          cell.justSnapped ? 'w-full h-full animate-bolt-snap' : 'w-full h-full'
+                        }
+                      >
                         <CargoTileSVG
                           colorId={cell.colorId}
                           ribStyle={cell.ribStyle}
@@ -1100,137 +914,103 @@ export default function App() {
         </div>
       </main>
 
-      {/* BOTTOM PERIMETER DOCK: 3-SLOT CARGO LOADING BAY & BOOSTERS */}
-      <footer className="relative z-30 w-full max-w-xl mx-auto px-4 pb-3 pt-1 space-y-2">
-        <div className="grid grid-cols-12 gap-2.5 items-stretch">
-          {/* 3-Slot Polyomino Cargo Bay */}
-          <div className="col-span-9 grid grid-cols-3 gap-2 bg-[#161F30] border border-slate-800 p-2 rounded-xl">
-            {dockPieces.map((piece, idx) => {
-              if (!piece) {
-                return (
-                  <div
-                    key={`empty_${idx}`}
-                    className="h-24 sm:h-28 rounded-lg bg-slate-950/40 border border-slate-800/50 flex items-center justify-center text-[11px] font-mono-tabular text-slate-600"
-                  >
-                    LOCKED
-                  </div>
-                );
-              }
-
-              const isSelected = activePieceIndex === idx;
-              const isBeingDragged = draggingIndex === idx;
-              const pRows = piece.matrix.length;
-              const pCols = piece.matrix[0].length;
-              const tilePx = Math.max(15, Math.min(22, Math.floor(66 / Math.max(pRows, pCols))));
-
+      {/* CLEAN BOTTOM DOCK: 3 BLOCK SLOTS + SIMPLE ROTATE/CRANE BUTTONS */}
+      <footer className="relative z-30 w-full max-w-md mx-auto px-4 pb-4 pt-1 space-y-2.5">
+        {/* 3 Clean Block Slots (No text clutter inside slots) */}
+        <div className="grid grid-cols-3 gap-2.5 bg-[#161F30] border border-slate-800 p-2.5 rounded-2xl">
+          {dockPieces.map((piece, idx) => {
+            if (!piece) {
               return (
                 <div
-                  key={piece.id}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    soundEngine.playPickup();
-                    setSelectedPieceIndex(idx);
-                    setDraggingIndex(idx);
-                    setDragPointerPos({ x: e.clientX, y: e.clientY });
-                  }}
-                  onClick={() => {
-                    soundEngine.playPickup();
-                    setSelectedPieceIndex(selectedPieceIndex === idx ? null : idx);
-                  }}
-                  className={`relative h-24 sm:h-28 rounded-lg border p-1.5 flex flex-col items-center justify-between transition-all cursor-grab active:cursor-grabbing ${
-                    isSelected
-                      ? 'bg-slate-800/95 border-amber-400 shadow-lg scale-[1.02]'
-                      : piece.isCustomRescuePiece
-                      ? 'bg-emerald-950/40 border-emerald-400/70'
-                      : piece.canFitOnBoard
-                      ? 'bg-slate-900/90 border-slate-800 hover:border-slate-600'
-                      : 'bg-rose-950/30 border-rose-500/40 opacity-65'
-                  }`}
-                >
-                  <div className="w-full flex items-center justify-between px-1 text-[10px] font-mono-tabular">
-                    <span className="text-slate-400 truncate">{piece.code}</span>
-                    {piece.isCustomRescuePiece ? (
-                      <span className="text-emerald-400 font-bold">CUSTOM FIT</span>
-                    ) : !piece.canFitOnBoard ? (
-                      <span className="text-rose-400 font-bold">NO CAVITY</span>
-                    ) : (
-                      <span className="text-slate-500">READY</span>
+                  key={`empty_${idx}`}
+                  className="h-24 rounded-xl bg-slate-950/30 border border-slate-800/40"
+                />
+              );
+            }
+
+            const isSelected = activePieceIndex === idx;
+            const isBeingDragged = draggingIndex === idx;
+            const pRows = piece.matrix.length;
+            const pCols = piece.matrix[0].length;
+            const tilePx = Math.max(16, Math.min(24, Math.floor(72 / Math.max(pRows, pCols))));
+
+            return (
+              <div
+                key={piece.id}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  soundEngine.playPickup();
+                  setSelectedPieceIndex(idx);
+                  setDraggingIndex(idx);
+                  setDragPointerPos({ x: e.clientX, y: e.clientY });
+                }}
+                onClick={() => {
+                  soundEngine.playPickup();
+                  setSelectedPieceIndex(selectedPieceIndex === idx ? null : idx);
+                }}
+                className={`relative h-24 rounded-xl border flex items-center justify-center transition-all cursor-grab active:cursor-grabbing ${
+                  isSelected
+                    ? 'bg-slate-800 border-amber-400 shadow-lg scale-[1.03]'
+                    : piece.isCustomRescuePiece
+                    ? 'bg-emerald-950/40 border-emerald-400'
+                    : piece.canFitOnBoard
+                    ? 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                    : 'bg-slate-900/40 border-slate-800/50 opacity-45'
+                }`}
+              >
+                <div className={isBeingDragged ? 'opacity-25' : 'opacity-100'}>
+                  <div
+                    className="grid gap-0.5"
+                    style={{
+                      gridTemplateColumns: `repeat(${pCols}, ${tilePx}px)`,
+                    }}
+                  >
+                    {piece.matrix.map((row, r) =>
+                      row.map((val, c) => (
+                        <div
+                          key={`${r}-${c}`}
+                          style={{ width: `${tilePx}px`, height: `${tilePx}px` }}
+                        >
+                          {val === 1 ? (
+                            <CargoTileSVG
+                              colorId={piece.colorId}
+                              ribStyle={piece.ribStyle}
+                              isTelegraphClear={Boolean(piece.isCustomRescuePiece)}
+                            />
+                          ) : null}
+                        </div>
+                      ))
                     )}
                   </div>
-
-                  <div
-                    className={`my-auto transition-opacity ${
-                      isBeingDragged ? 'opacity-30' : 'opacity-100'
-                    }`}
-                  >
-                    <div
-                      className="grid gap-0.5"
-                      style={{
-                        gridTemplateColumns: `repeat(${pCols}, ${tilePx}px)`,
-                      }}
-                    >
-                      {piece.matrix.map((row, r) =>
-                        row.map((val, c) => (
-                          <div
-                            key={`${r}-${c}`}
-                            style={{ width: `${tilePx}px`, height: `${tilePx}px` }}
-                          >
-                            {val === 1 ? (
-                              <CargoTileSVG
-                                colorId={piece.colorId}
-                                ribStyle={piece.ribStyle}
-                                isTelegraphClear={Boolean(piece.isCustomRescuePiece)}
-                              />
-                            ) : null}
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="w-full text-center text-[10px] text-slate-400 truncate px-1">
-                    {piece.name}
-                  </div>
                 </div>
-              );
-            })}
-          </div>
-
-          {/* Right Booster Column: Rotate Module & Sponsored Rescue Crane */}
-          <div className="col-span-3 flex flex-col gap-2">
-            <button
-              onClick={handleRotateBooster}
-              className="flex-1 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl p-2 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
-              title="Rotate Cargo Module 90° (Shortcut: R)"
-            >
-              <div className="flex items-center gap-1 text-amber-400">
-                <RotateCw className="w-4 h-4" />
-                <span className="font-mono-tabular text-xs font-bold">
-                  {rotateCharges > 0 ? `×${rotateCharges}` : 'AD'}
-                </span>
               </div>
-              <span className="text-[11px] font-semibold text-slate-200 whitespace-nowrap">
-                Rotate (R)
-              </span>
-            </button>
+            );
+          })}
+        </div>
 
-            <button
-              onClick={() => {
-                setPendingAdReward('CRANE_3X3_AIRLIFT');
-                setGameState('REWARD_AD_PLAYER');
-              }}
-              className="flex-1 bg-slate-900 hover:bg-slate-800 border border-cyan-500/40 rounded-xl p-2 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
-              title="Watch 5s Sponsor Spot to airlift 3×3 center cargo bay"
-            >
-              <div className="flex items-center gap-1 text-cyan-400">
-                <Tv className="w-4 h-4" />
-                <span className="font-mono-tabular text-[10px] font-bold">5s AD</span>
-              </div>
-              <span className="text-[11px] font-semibold text-cyan-300 whitespace-nowrap">
-                3×3 Crane
-              </span>
-            </button>
-          </div>
+        {/* Compact Bottom Utility Actions */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            onClick={handleRotateBooster}
+            className="py-2.5 px-4 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+          >
+            <RotateCw className="w-4 h-4 text-amber-400" />
+            <span>Rotate</span>
+            <span className="font-mono-tabular text-amber-400 font-bold">
+              {rotateCharges > 0 ? `(${rotateCharges})` : '(Ad)'}
+            </span>
+          </button>
+
+          <button
+            onClick={() => {
+              setPendingAdReward('CRANE_3X3_AIRLIFT');
+              setGameState('REWARD_AD_PLAYER');
+            }}
+            className="py-2.5 px-4 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-cyan-300 transition-colors cursor-pointer"
+          >
+            <Tv className="w-4 h-4 text-cyan-400" />
+            <span>Clear 3×3 (Ad)</span>
+          </button>
         </div>
       </footer>
 
@@ -1269,31 +1049,28 @@ export default function App() {
       {/* PAUSE MODAL */}
       {gameState === 'PAUSED' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80">
-          <div className="w-full max-w-sm bg-[#141C2B] border border-slate-700 rounded-xl p-6 space-y-5 text-center shadow-2xl">
+          <div className="w-full max-w-xs bg-[#141C2B] border border-slate-700 rounded-2xl p-6 space-y-4 text-center shadow-2xl">
             <h2 className="font-display text-2xl font-bold text-white tracking-wide">
-              FREIGHT SHIFT PAUSED
+              PAUSED
             </h2>
-            <p className="text-xs text-slate-400">
-              Take your time—Cargo Gridlock has zero timers.
-            </p>
             <div className="space-y-2.5">
               <button
                 onClick={() => setGameState('PLAYING')}
-                className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-lg text-sm cursor-pointer"
+                className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm cursor-pointer"
               >
-                Resume Shift
+                Resume
               </button>
               <button
                 onClick={() => startNewSession(gameMode, levelIndex)}
-                className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium rounded-lg text-xs cursor-pointer"
+                className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-xs cursor-pointer"
               >
-                Restart Current Deck
+                Restart
               </button>
               <button
                 onClick={() => setGameState('TITLE_MENU')}
-                className="w-full py-2.5 text-slate-400 hover:text-white text-xs cursor-pointer"
+                className="w-full py-2 text-slate-400 hover:text-white text-xs cursor-pointer"
               >
-                Return to Title Screen
+                Home
               </button>
             </div>
           </div>
@@ -1323,42 +1100,27 @@ export default function App() {
         />
       )}
 
-      {/* MANIFEST COMPLETE / ROUND SUMMARY MODAL */}
+      {/* LEVEL COMPLETE MODAL */}
       {gameState === 'ROUND_SUMMARY' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85">
-          <div className="w-full max-w-md bg-[#141C2B] border border-emerald-500/50 rounded-xl p-6 space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center gap-2.5">
-                <Trophy className="w-6 h-6 text-amber-400" />
-                <h2 className="font-display text-2xl font-bold text-white">
-                  MANIFEST QUOTA LOCKED!
-                </h2>
-              </div>
-              <span className="font-mono-tabular text-xs font-bold text-emerald-400">
-                100% SYNC
-              </span>
+          <div className="w-full max-w-sm bg-[#141C2B] border border-emerald-500/50 rounded-2xl p-6 space-y-5 text-center shadow-2xl">
+            <div className="flex flex-col items-center gap-2">
+              <Trophy className="w-10 h-10 text-amber-400" />
+              <h2 className="font-display text-3xl font-bold text-white">
+                LEVEL CLEARED!
+              </h2>
             </div>
 
-            <p className="text-xs text-slate-300">
-              {currentLevel?.portName} cleared with precision pneumatic efficiency.
-            </p>
-
-            <div className="grid grid-cols-3 gap-2.5 font-mono-tabular text-center">
-              <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-[11px] text-slate-400">Shift Score</div>
-                <div className="text-base font-bold text-white mt-1">
+            <div className="grid grid-cols-2 gap-3 font-mono-tabular">
+              <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+                <div className="text-xs text-slate-400">Score</div>
+                <div className="text-lg font-bold text-white mt-0.5">
                   {score.toLocaleString()}
                 </div>
               </div>
-              <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-[11px] text-slate-400">Lines Hoisted</div>
-                <div className="text-base font-bold text-emerald-400 mt-1">
-                  {linesClearedInLevel}
-                </div>
-              </div>
-              <div className="p-3 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-[11px] text-slate-400">Best Streak</div>
-                <div className="text-base font-bold text-amber-400 mt-1">
+              <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+                <div className="text-xs text-slate-400">Best Combo</div>
+                <div className="text-lg font-bold text-amber-400 mt-0.5">
                   ×{Math.max(1, bestCombo)}
                 </div>
               </div>
@@ -1366,9 +1128,9 @@ export default function App() {
 
             <button
               onClick={() => startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1)}
-              className="w-full py-3.5 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold rounded-lg text-sm flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Advance to Next Port Terminal</span>
+              <span>Next Level</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1378,56 +1140,39 @@ export default function App() {
       {/* GAME OVER MODAL */}
       {gameState === 'GAME_OVER' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85">
-          <div className="w-full max-w-md bg-[#141C2B] border border-slate-700 rounded-xl p-6 space-y-5 shadow-2xl">
-            <div className="border-b border-slate-800 pb-3 flex items-center justify-between">
-              <h2 className="font-display text-2xl font-bold text-white">
-                CARGO HOLD AT CAPACITY
-              </h2>
-              <span className="font-mono-tabular text-xs text-slate-400">
-                SHIFT SUMMARY
-              </span>
-            </div>
+          <div className="w-full max-w-sm bg-[#141C2B] border border-slate-700 rounded-2xl p-6 space-y-5 text-center shadow-2xl">
+            <h2 className="font-display text-3xl font-bold text-white">
+              NO MORE MOVES
+            </h2>
 
             <div className="grid grid-cols-2 gap-3 font-mono-tabular">
-              <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-xs text-slate-400">Final Freight Score</div>
-                <div className="text-lg font-bold text-white mt-1">
+              <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
+                <div className="text-xs text-slate-400">Score</div>
+                <div className="text-xl font-bold text-white mt-1">
                   {score.toLocaleString()}
                 </div>
               </div>
-              <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-xs text-slate-400">All-Time Record</div>
-                <div className="text-lg font-bold text-amber-400 mt-1">
+              <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
+                <div className="text-xs text-slate-400">Best</div>
+                <div className="text-xl font-bold text-amber-400 mt-1">
                   {highScore.toLocaleString()}
-                </div>
-              </div>
-              <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-xs text-slate-400">Lines Hoisted</div>
-                <div className="text-base font-bold text-emerald-400 mt-1">
-                  {linesClearedInLevel}
-                </div>
-              </div>
-              <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-lg">
-                <div className="text-xs text-slate-400">Ad Rescues Claimed</div>
-                <div className="text-base font-bold text-cyan-400 mt-1">
-                  {adsWatchedCount}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <button
                 onClick={() => startNewSession(gameMode, levelIndex)}
-                className="flex-1 py-3 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-lg text-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 py-3.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
                 <span>Play Again</span>
               </button>
               <button
                 onClick={() => setGameState('TITLE_MENU')}
-                className="py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium rounded-lg text-sm cursor-pointer"
+                className="py-3.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-sm cursor-pointer"
               >
-                Title Menu
+                Home
               </button>
             </div>
           </div>
