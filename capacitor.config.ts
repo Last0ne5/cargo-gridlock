@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
-  appId: 'com.amitsolanki.cargogridlock',
+  appId: 'com.amitsolanki.cargogrid',
   appName: 'Cargo Gridlock',
   webDir: 'dist'
 };
