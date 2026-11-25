@@ -12,16 +12,68 @@ import {
   analyzeNearMissState,
   canPieceFitAnywhere,
   canPlacePieceAt,
+  CARGO_TEMPLATES,
   countPieceCells,
   createGridForLevel,
   findBestLineClearingTemplate,
   generateTrayWithDirector,
+  getBoardDensityPercent,
   getLinesClearedByPlacement,
+  getManifestLevelSpec,
   GRID_SIZE,
-  MANIFEST_LEVELS,
   rotateMatrixClockwise,
   simulatePlacementAndClear,
 } from './utils/nearMissDirector';
+import {
+  activateSawtoothBreathingRoom,
+  consumeEffectiveLevelConfig,
+  DEFAULT_DIFFICULTY_CURVE,
+  getEndlessCalibratedConfig,
+  initRemoteDifficultyConfig,
+  LevelDifficultyConfig,
+  recordEndlessPeakOccupancy,
+} from './utils/difficultyConfig';
+import {
+  claimDailySubscriberAllowance,
+  CREDIT_COSTS,
+  CreditState,
+  earnCredits,
+  getCreditState,
+  spendCredits,
+} from './utils/creditManager';
+import {
+  checkAndAdvanceDailyStreak,
+  getStreakState,
+  StreakRewardSpec,
+  StreakState,
+} from './utils/streakManager';
+import {
+  addWeeklyLinesCleared,
+  DAILY_CHALLENGE_CREDIT_REWARD,
+  DAILY_CHALLENGE_TARGET_LINES,
+  DailyChallengeRecord,
+  generateDeterministicDailyBoard,
+  generateDeterministicDailyTray,
+  getTodayDailyChallengeStatus,
+  saveTodayDailyChallengeStatus,
+} from './utils/dailyChallenge';
+import {
+  addPlayerBadge,
+  getCaptainRankTier,
+  getProgression,
+  PlayerProgression,
+  recordGamePlayed,
+  recordLevelCompleted,
+  recordPlacementAndLines,
+  unlockContainerSkin,
+} from './utils/progressionManager';
+import {
+  recordInterstitialAdWatched,
+  recordRewardedAdWatched,
+  shouldShowInterstitialAd,
+  tryShowNativeRewardedAd,
+} from './utils/adConfig';
+import { trackEvent } from './utils/analytics';
 import { soundEngine } from './utils/audioHaptics';
 import { CargoTileSVG } from './components/CargoTileSVG';
 import { ParticleCanvas, ParticleCanvasHandle } from './components/ParticleCanvas';
@@ -29,17 +81,38 @@ import {
   NearMissRevivalModal,
   SimulatedRewardAdModal,
 } from './components/NearMissModals';
+import {
+  createFTUEStep1State,
+  createFTUEStep2State,
+  FTUEStep,
+  FTUETutorialOverlay,
+  isFTUEComplete,
+  markFTUEComplete,
+} from './components/FTUETutorialOverlay';
+import { DailyStreakModal } from './components/DailyStreakModal';
+import { LeaderboardModal } from './components/LeaderboardModal';
+import { StoreModal, SubscriptionUpsellModal } from './components/StoreModal';
+import { ManifestScreen, RankUpCelebrationModal } from './components/ManifestScreen';
+import { ScoringGuideModal } from './components/ScoringGuideModal';
 import { OfflineIndicator } from './components/PWAInstallUI';
 import {
-  Volume2,
-  VolumeX,
+  ArrowRight,
+  Box,
+  Calendar,
+  Coins,
+  FastForward,
+  Flame,
+  HelpCircle,
   Pause,
   Play,
-  RotateCw,
-  Tv,
-  Trophy,
+  PlusSquare,
   RotateCcw,
-  ArrowRight,
+  RotateCw,
+  Shield,
+  Trophy,
+  Volume2,
+  VolumeX,
+  Wrench,
 } from 'lucide-react';
 
 export default function App() {
@@ -49,11 +122,39 @@ export default function App() {
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
 
+  // Meta-Progression & Economy State
+  const [creditState, setCreditState] = useState<CreditState>(() => getCreditState());
+  const [progression, setProgression] = useState<PlayerProgression>(() => getProgression());
+  const [streakState, setStreakState] = useState<StreakState>(() => getStreakState());
+  const [pendingStreakReward, setPendingStreakReward] = useState<StreakRewardSpec | null>(null);
+  const [showDailyStreakModal, setShowDailyStreakModal] = useState<boolean>(false);
+  const [dailyStatus, setDailyStatus] = useState<DailyChallengeRecord>(() =>
+    getTodayDailyChallengeStatus()
+  );
+
+  // Modals & Overlays
+  const [showStoreModal, setShowStoreModal] = useState<boolean>(false);
+  const [showUpsellModal, setShowUpsellModal] = useState<boolean>(false);
+  const [showManifestModal, setShowManifestModal] = useState<boolean>(false);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
+  const [showScoringGuideModal, setShowScoringGuideModal] = useState<boolean>(false);
+  const [rankUpCelebrationTitle, setRankUpCelebrationTitle] = useState<string | null>(null);
+
+  // Part 1 — FTUE Tutorial State
+  const [ftueStep, setFtueStep] = useState<FTUEStep>(() =>
+    isFTUEComplete() ? 'DONE' : 1
+  );
+
+  // Core Gameplay State
+  const [activeDifficultyConfig, setActiveDifficultyConfig] = useState<LevelDifficultyConfig>(
+    DEFAULT_DIFFICULTY_CURVE[0]
+  );
   const [grid, setGrid] = useState<GridCell[][]>(() =>
-    createGridForLevel(MANIFEST_LEVELS[0])
+    createGridForLevel(getManifestLevelSpec(0))
   );
   const [dockPieces, setDockPieces] = useState<Array<CargoPiece | null>>([]);
   const [selectedPieceIndex, setSelectedPieceIndex] = useState<number | null>(null);
+  const [hasExtraTraySlot, setHasExtraTraySlot] = useState<boolean>(false);
 
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragPointerPos, setDragPointerPos] = useState<{ x: number; y: number } | null>(null);
@@ -66,9 +167,14 @@ export default function App() {
   } | null>(null);
 
   const [score, setScore] = useState<number>(0);
-  const [highScore, setHighScore] = useState<number>(4850);
+  const [highScore, setHighScore] = useState<number>(() => {
+    try {
+      return Number(localStorage.getItem('cargo_high_score') || '4850');
+    } catch {
+      return 4850;
+    }
+  });
   const [linesClearedInLevel, setLinesClearedInLevel] = useState<number>(0);
-  const [totalLinesCleared, setTotalLinesCleared] = useState<number>(0);
   const [comboStreak, setComboStreak] = useState<number>(0);
   const [bestCombo, setBestCombo] = useState<number>(0);
   const [rotateCharges, setRotateCharges] = useState<number>(3);
@@ -79,6 +185,18 @@ export default function App() {
   const [euphoriaTraysLeft, setEuphoriaTraysLeft] = useState<number>(0);
   const [nearMissAnalysis, setNearMissAnalysis] = useState<NearMissAnalysis | null>(null);
   const [pendingAdReward, setPendingAdReward] = useState<AdRewardType>('PRECISION_FIT_SWAP');
+  const [pendingAdContext, setPendingAdContext] = useState<
+    'revival' | 'bonus_credits' | 'booster'
+  >('revival');
+
+  // Session & Analytics Counters
+  const [levelsCompletedInSession, setLevelsCompletedInSession] = useState<number>(0);
+  const [usedBoosterOrRevivalInLevel, setUsedBoosterOrRevivalInLevel] =
+    useState<boolean>(false);
+  const [boostersUsedCountInLevel, setBoostersUsedCountInLevel] = useState<number>(0);
+  const [peakOccupancyInRun, setPeakOccupancyInRun] = useState<number>(0);
+  const levelStartTimeRef = useRef<number>(Date.now());
+  const levelAttemptsMapRef = useRef<Record<number, number>>({});
 
   const boardRef = useRef<HTMLDivElement | null>(null);
   const particleRef = useRef<ParticleCanvasHandle | null>(null);
@@ -86,21 +204,29 @@ export default function App() {
 
   const currentLevel = useMemo(
     () =>
-      gameMode === 'MANIFEST_CAMPAIGN'
-        ? MANIFEST_LEVELS[levelIndex % MANIFEST_LEVELS.length]
-        : null,
+      gameMode === 'MANIFEST_CAMPAIGN' ? getManifestLevelSpec(levelIndex) : null,
     [gameMode, levelIndex]
   );
 
+  const currentRankTier = useMemo(
+    () => getCaptainRankTier(progression.totalLinesCleared),
+    [progression.totalLinesCleared]
+  );
+
   const quotaCompletionPercent = useMemo(() => {
+    if (gameMode === 'DAILY_CHALLENGE') {
+      return Math.min(
+        100,
+        Number(((linesClearedInLevel / DAILY_CHALLENGE_TARGET_LINES) * 100).toFixed(1))
+      );
+    }
     if (!currentLevel) {
       const modLines = linesClearedInLevel % 15;
       return Math.min(99, Math.round((modLines / 15) * 100));
     }
-    const lineProgress = (linesClearedInLevel / currentLevel.targetLines) * 100;
     const scoreProgress = (score / currentLevel.targetScore) * 100;
-    return Math.min(100, Number(Math.max(lineProgress, scoreProgress).toFixed(1)));
-  }, [currentLevel, linesClearedInLevel, score]);
+    return Math.min(100, Number(scoreProgress.toFixed(1)));
+  }, [currentLevel, gameMode, linesClearedInLevel, score]);
 
   const spawnFloatingCallout = useCallback(
     (text: string, subtext: string | undefined, color: string) => {
@@ -124,19 +250,134 @@ export default function App() {
     []
   );
 
+  // Initialize Remote Difficulty Config, Daily Login Streak, Subscriber Allowance & FTUE on First Launch
+  useEffect(() => {
+    initRemoteDifficultyConfig();
+
+    const subAllowance = claimDailySubscriberAllowance();
+    if (subAllowance.claimed) {
+      setCreditState(subAllowance.state);
+    }
+
+    const streakResult = checkAndAdvanceDailyStreak();
+    setStreakState(streakResult.state);
+    if (streakResult.isNewDayLogin) {
+      setPendingStreakReward(streakResult.reward);
+      // Show daily streak modal after FTUE is complete (or immediately for returning captains)
+      if (isFTUEComplete()) {
+        setShowDailyStreakModal(true);
+      }
+    }
+
+    // Part 1 — Launch directly into the 3-step FTUE tutorial on very first app launch
+    if (!isFTUEComplete()) {
+      const step1 = createFTUEStep1State();
+      setGrid(step1.grid);
+      setDockPieces(step1.dockPieces);
+      setFtueStep(1);
+      setGameState('PLAYING');
+    }
+  }, []);
+
+  const handleClaimDailyStreak = useCallback(() => {
+    if (!pendingStreakReward) {
+      setShowDailyStreakModal(false);
+      return;
+    }
+    const updatedCredits = earnCredits(pendingStreakReward.credits);
+    setCreditState(updatedCredits);
+
+    if (pendingStreakReward.unlockedSkin) {
+      const nextProg = unlockContainerSkin(pendingStreakReward.unlockedSkin);
+      setProgression(nextProg);
+    }
+    if (pendingStreakReward.unlockedBadge) {
+      const nextProg = addPlayerBadge(pendingStreakReward.unlockedBadge);
+      setProgression(nextProg);
+    }
+
+    setPendingStreakReward(null);
+    setShowDailyStreakModal(false);
+  }, [pendingStreakReward]);
+
   const startNewSession = useCallback(
     (targetMode: GameMode, targetLevelIdx: number = 0) => {
+      const nextProg = recordGamePlayed();
+      setProgression(nextProg);
+
+      // Daily Challenge Mode setup
+      if (targetMode === 'DAILY_CHALLENGE') {
+        const dailyBoard = generateDeterministicDailyBoard();
+        saveTodayDailyChallengeStatus({ attempted: true });
+        setDailyStatus(getTodayDailyChallengeStatus());
+
+        setGameMode('DAILY_CHALLENGE');
+        setLevelIndex(0);
+        setActiveDifficultyConfig(DEFAULT_DIFFICULTY_CURVE[1]);
+        setGrid(dailyBoard.grid);
+        setDockPieces(dailyBoard.initialTray);
+        setHasExtraTraySlot(false);
+        setSelectedPieceIndex(null);
+        setDraggingIndex(null);
+        setHoverPlacement(null);
+        setScore(0);
+        setLinesClearedInLevel(0);
+        setComboStreak(0);
+        setRotateCharges(3);
+        setTraysDealt(1);
+        setEuphoriaTraysLeft(0);
+        setNearMissAnalysis(null);
+        setUsedBoosterOrRevivalInLevel(false);
+        setBoostersUsedCountInLevel(0);
+        setPeakOccupancyInRun(getBoardDensityPercent(dailyBoard.grid));
+        levelStartTimeRef.current = Date.now();
+        trackEvent('level_start', {
+          level: 0,
+          attempt_number: 1,
+          mode: 'DAILY_CHALLENGE',
+        });
+        setGameState('PLAYING');
+        soundEngine.playSnapLock(2);
+        return;
+      }
+
       const lvl =
         targetMode === 'MANIFEST_CAMPAIGN'
-          ? MANIFEST_LEVELS[targetLevelIdx % MANIFEST_LEVELS.length]
+          ? getManifestLevelSpec(targetLevelIdx)
           : null;
+
+      const diffConfig =
+        targetMode === 'MANIFEST_CAMPAIGN' && lvl
+          ? consumeEffectiveLevelConfig(lvl.levelNumber)
+          : getEndlessCalibratedConfig();
+
       const initialGrid = createGridForLevel(lvl);
-      const dealt = generateTrayWithDirector(initialGrid, 'ADAPTIVE_NEAR_MISS', 0, 1, 0);
+      const dealt = generateTrayWithDirector(
+        initialGrid,
+        'ADAPTIVE_NEAR_MISS',
+        0,
+        1,
+        0,
+        diffConfig
+      );
+
+      const lvlNum = lvl ? lvl.levelNumber : 0;
+      const attemptNum = (levelAttemptsMapRef.current[lvlNum] || 0) + 1;
+      levelAttemptsMapRef.current[lvlNum] = attemptNum;
+      levelStartTimeRef.current = Date.now();
+
+      trackEvent('level_start', {
+        level: lvlNum,
+        attempt_number: attemptNum,
+        mode: targetMode,
+      });
 
       setGameMode(targetMode);
       setLevelIndex(targetLevelIdx);
+      setActiveDifficultyConfig(diffConfig);
       setGrid(initialGrid);
       setDockPieces(dealt.pieces);
+      setHasExtraTraySlot(false);
       setSelectedPieceIndex(null);
       setDraggingIndex(null);
       setHoverPlacement(null);
@@ -147,6 +388,9 @@ export default function App() {
       setTraysDealt(1);
       setEuphoriaTraysLeft(0);
       setNearMissAnalysis(null);
+      setUsedBoosterOrRevivalInLevel(false);
+      setBoostersUsedCountInLevel(0);
+      setPeakOccupancyInRun(getBoardDensityPercent(initialGrid));
       setGameState('PLAYING');
       soundEngine.playSnapLock(2);
     },
@@ -165,10 +409,139 @@ export default function App() {
       ? dockPieces[activePieceIndex]
       : null;
 
+  /**
+   * Helper to spend credits for an in-game booster or revival, and trigger
+   * the Subscription Upsell Modal if the balance hits 0 mid-game.
+   */
+  const trySpendCreditsWithUpsell = useCallback(
+    (
+      cost: number,
+      boosterType:
+        | 'perfect_fit'
+        | 'clear_3x3'
+        | 'extra_slot'
+        | 'skip_level'
+        | 'rotate_pack'
+    ): boolean => {
+      const result = spendCredits(cost);
+      setCreditState(result.state);
+
+      if (!result.success) {
+        if (!creditState.isSubscriber) {
+          setShowUpsellModal(true);
+        } else {
+          setShowStoreModal(true);
+        }
+        return false;
+      }
+
+      setUsedBoosterOrRevivalInLevel(true);
+      setBoostersUsedCountInLevel((c) => c + 1);
+      trackEvent('booster_used', {
+        booster_type: boosterType,
+        credit_cost: cost,
+        level: currentLevel ? currentLevel.levelNumber : 0,
+      });
+
+      if (result.hitZero && !result.state.isSubscriber) {
+        setShowUpsellModal(true);
+      }
+      return true;
+    },
+    [creditState.isSubscriber, currentLevel]
+  );
+
+  const applyPrecisionFitRescue = useCallback(() => {
+    const rescueTemplate =
+      nearMissAnalysis?.recommendedRescuePiece || findBestLineClearingTemplate(grid);
+    const rescuePiece: CargoPiece = {
+      ...rescueTemplate,
+      id: `rescue_${Date.now()}`,
+      canFitOnBoard: true,
+      isCustomRescuePiece: true,
+    };
+
+    let replaced = false;
+    const nextDock = dockPieces.map((p) => {
+      if (p && !p.canFitOnBoard && !replaced) {
+        replaced = true;
+        return rescuePiece;
+      }
+      return p;
+    });
+    if (!replaced) {
+      nextDock[0] = rescuePiece;
+    }
+
+    setDockPieces(nextDock);
+    setNearMissAnalysis(null);
+    setEuphoriaTraysLeft(activeDifficultyConfig.postAdEuphoriaTrayCount);
+    spawnFloatingCallout('PERFECT PIECE READY!', undefined, '#34D399');
+    setGameState('PLAYING');
+  }, [
+    activeDifficultyConfig.postAdEuphoriaTrayCount,
+    dockPieces,
+    grid,
+    nearMissAnalysis,
+    spawnFloatingCallout,
+  ]);
+
+  const applyClear3x3Airlift = useCallback(() => {
+    const nextGrid = grid.map((row) =>
+      row.map((cell) => {
+        if (cell.row >= 2 && cell.row <= 4 && cell.col >= 2 && cell.col <= 4) {
+          return {
+            ...cell,
+            occupied: false,
+            colorId: null,
+            ribStyle: null,
+            isAnchorCrate: false,
+          };
+        }
+        return cell;
+      })
+    );
+
+    if (boardRef.current && particleRef.current) {
+      const rect = boardRef.current.getBoundingClientRect();
+      particleRef.current.spawnLineHoistBurst(
+        rect.left + rect.width * 0.25,
+        rect.top + rect.height * 0.25,
+        rect.width * 0.5,
+        rect.height * 0.5
+      );
+    }
+
+    const updatedDock = dockPieces.map((p) =>
+      p ? { ...p, canFitOnBoard: canPieceFitAnywhere(nextGrid, p.matrix) } : null
+    );
+
+    setGrid(nextGrid);
+    setDockPieces(updatedDock);
+    setNearMissAnalysis(null);
+    setEuphoriaTraysLeft(activeDifficultyConfig.postAdEuphoriaTrayCount);
+    spawnFloatingCallout('3×3 CLEARED!', undefined, '#38BDF8');
+    setGameState('PLAYING');
+  }, [
+    activeDifficultyConfig.postAdEuphoriaTrayCount,
+    dockPieces,
+    grid,
+    spawnFloatingCallout,
+  ]);
+
   const handleRotateBooster = useCallback(() => {
     if (gameState !== 'PLAYING') return;
     if (rotateCharges <= 0) {
+      // Spend 10 credits for +2 Rotate Charges if available, otherwise offer Rewarded Ad
+      if (creditState.balance >= CREDIT_COSTS.ROTATE_PACK) {
+        if (trySpendCreditsWithUpsell(CREDIT_COSTS.ROTATE_PACK, 'rotate_pack')) {
+          setRotateCharges((c) => c + 2);
+          spawnFloatingCallout('+2 ROTATES!', '-10 CREDITS', '#FBBF24');
+        }
+        return;
+      }
       setPendingAdReward('BONUS_ROTATE_PACK');
+      setPendingAdContext('booster');
       setGameState('REWARD_AD_PLAYER');
       return;
     }
@@ -190,13 +563,114 @@ export default function App() {
         };
       })
     );
-  }, [activePieceIndex, dockPieces, gameState, grid, rotateCharges]);
+  }, [
+    activePieceIndex,
+    creditState.balance,
+    dockPieces,
+    gameState,
+    grid,
+    rotateCharges,
+    spawnFloatingCallout,
+    trySpendCreditsWithUpsell,
+  ]);
+
+  const handleExtraTraySlotBooster = useCallback(() => {
+    if (gameState !== 'PLAYING' || hasExtraTraySlot) return;
+    if (!trySpendCreditsWithUpsell(CREDIT_COSTS.EXTRA_TRAY_SLOT, 'extra_slot')) {
+      return;
+    }
+    const rescueTemplate = findBestLineClearingTemplate(grid);
+    const bonusPiece: CargoPiece = {
+      ...rescueTemplate,
+      id: `extra_slot_${Date.now()}`,
+      canFitOnBoard: canPieceFitAnywhere(grid, rescueTemplate.matrix),
+      isCustomRescuePiece: true,
+    };
+    setHasExtraTraySlot(true);
+    setDockPieces((prev) => [...prev, bonusPiece]);
+    soundEngine.playAdRewardUnlock();
+    spawnFloatingCallout('4TH DOCK SLOT UNLOCKED!', '-15 CREDITS', '#34D399');
+  }, [gameState, grid, hasExtraTraySlot, spawnFloatingCallout, trySpendCreditsWithUpsell]);
+
+  const handleSkipLevelBooster = useCallback(() => {
+    if (gameState !== 'PLAYING' || gameMode !== 'MANIFEST_CAMPAIGN') return;
+    if (!trySpendCreditsWithUpsell(CREDIT_COSTS.SKIP_LEVEL, 'skip_level')) {
+      return;
+    }
+    activateSawtoothBreathingRoom(3);
+    soundEngine.playAdRewardUnlock();
+    startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1);
+  }, [gameMode, gameState, levelIndex, startNewSession, trySpendCreditsWithUpsell]);
+
+  const handleCompleteLevel = useCallback(
+    (finalLines: number, finalScore: number) => {
+      if (usedBoosterOrRevivalInLevel) {
+        activateSawtoothBreathingRoom(3);
+      }
+
+      if (gameMode === 'DAILY_CHALLENGE') {
+        const rec = saveTodayDailyChallengeStatus({
+          completed: true,
+          linesCleared: finalLines,
+          score: finalScore,
+        });
+        setDailyStatus(rec);
+        const nextCredits = earnCredits(DAILY_CHALLENGE_CREDIT_REWARD);
+        setCreditState(nextCredits);
+        const nextProg = addPlayerBadge(`Daily Manifest ${rec.date}`);
+        setProgression(nextProg);
+        trackEvent('daily_challenge_complete', {
+          date: rec.date,
+          lines_cleared: finalLines,
+        });
+        setGameState('ROUND_SUMMARY');
+        return;
+      }
+
+      const lvlNumber = currentLevel ? currentLevel.levelNumber : levelIndex + 1;
+      const { isFirstTimeClear, progression: nextProg } = recordLevelCompleted(lvlNumber);
+      setProgression(nextProg);
+
+      const clearCreditReward = isFirstTimeClear ? 5 : 2;
+      const nextCredits = earnCredits(clearCreditReward);
+      setCreditState(nextCredits);
+
+      const elapsedSeconds = Math.max(
+        1,
+        Math.round((Date.now() - levelStartTimeRef.current) / 1000)
+      );
+      trackEvent('level_complete', {
+        level: lvlNumber,
+        lines_cleared: finalLines,
+        boosters_used: boostersUsedCountInLevel,
+        time_seconds: elapsedSeconds,
+      });
+
+      const nextSessionCleared = levelsCompletedInSession + 1;
+      setLevelsCompletedInSession(nextSessionCleared);
+      setGameState('ROUND_SUMMARY');
+    },
+    [
+      boostersUsedCountInLevel,
+      currentLevel,
+      gameMode,
+      levelIndex,
+      levelsCompletedInSession,
+      usedBoosterOrRevivalInLevel,
+    ]
+  );
 
   const commitPiecePlacement = useCallback(
     (pieceIdx: number, startRow: number, startCol: number) => {
       const piece = dockPieces[pieceIdx];
       if (!piece) return;
       if (!canPlacePieceAt(grid, piece.matrix, startRow, startCol)) {
+        soundEngine.playInvalidDrop();
+        return;
+      }
+
+      // In FTUE Step 2/3, only allow dropping on the completing row 4 cavity (row 4, col 3)
+      if ((ftueStep === 2 || ftueStep === 3) && (startRow !== 4 || startCol !== 3)) {
         soundEngine.playInvalidDrop();
         return;
       }
@@ -234,6 +708,29 @@ export default function App() {
         });
       }
 
+      // Part 1 — FTUE Step Progression
+      if (ftueStep === 1) {
+        const step2 = createFTUEStep2State();
+        setGrid(step2.grid);
+        setDockPieces(step2.dockPieces);
+        setSelectedPieceIndex(null);
+        setDraggingIndex(null);
+        setHoverPlacement(null);
+        setFtueStep(2);
+        return;
+      }
+
+      if (ftueStep === 2 || ftueStep === 3) {
+        soundEngine.playLineHoist(1, 1, true);
+        setGrid(nextGrid);
+        setDockPieces([null, null, null]);
+        setSelectedPieceIndex(null);
+        setDraggingIndex(null);
+        setHoverPlacement(null);
+        setFtueStep('CELEBRATION');
+        return;
+      }
+
       const nextStreak = linesCount > 0 ? comboStreak + 1 : 0;
       const isAllClear = nextGrid.every((r) => r.every((c) => !c.occupied));
       const basePlacementPts = cellCount * 15;
@@ -248,11 +745,25 @@ export default function App() {
       const updatedScore = score + gainedPoints;
       const updatedLevelLines = linesClearedInLevel + linesCount;
 
+      // Record shape in Cargo Manifest & check Captain Rank promotion
+      const progUpdate = recordPlacementAndLines(piece.templateId, linesCount);
+      setProgression(progUpdate.progression);
+      if (progUpdate.rankUpNewTitle) {
+        setRankUpCelebrationTitle(progUpdate.rankUpNewTitle);
+      }
+
       if (linesCount > 0) {
+        addWeeklyLinesCleared(linesCount, updatedScore);
         soundEngine.playLineHoist(linesCount, nextStreak, isAllClear);
         setBoardShake('HOIST');
+
+        if (isAllClear) {
+          const allClearCredits = earnCredits(15);
+          setCreditState(allClearCredits);
+        }
+
         const label = isAllClear
-          ? 'ALL CLEAR!'
+          ? 'ALL CLEAR! (+15 CR)'
           : linesCount >= 3
           ? `MEGA ×${linesCount}!`
           : linesCount === 2
@@ -270,25 +781,44 @@ export default function App() {
       }
       setTimeout(() => setBoardShake('NONE'), 180);
 
+      const nextDensity = getBoardDensityPercent(nextGrid);
+      setPeakOccupancyInRun((prev) => Math.max(prev, nextDensity));
+
       setGrid(nextGrid);
       setScore(updatedScore);
-      setHighScore((prev) => Math.max(prev, updatedScore));
+      setHighScore((prev) => {
+        const best = Math.max(prev, updatedScore);
+        try {
+          localStorage.setItem('cargo_high_score', String(best));
+        } catch {
+          // Ignore
+        }
+        return best;
+      });
       setLinesClearedInLevel(updatedLevelLines);
-      setTotalLinesCleared((prev) => prev + linesCount);
       setComboStreak(nextStreak);
       setBestCombo((prev) => Math.max(prev, nextStreak));
       setSelectedPieceIndex(null);
       setDraggingIndex(null);
       setHoverPlacement(null);
 
+      // Check Daily Challenge completion
       if (
-        currentLevel &&
-        (updatedLevelLines >= currentLevel.targetLines ||
-          updatedScore >= currentLevel.targetScore)
+        gameMode === 'DAILY_CHALLENGE' &&
+        updatedLevelLines >= DAILY_CHALLENGE_TARGET_LINES
       ) {
         setTimeout(() => {
           soundEngine.playAdRewardUnlock();
-          setGameState('ROUND_SUMMARY');
+          handleCompleteLevel(updatedLevelLines, updatedScore);
+        }, 420);
+        return;
+      }
+
+      // Check Campaign Level completion by Target Points (2,000 / 5,000 / 10,000 / 20,000 PTS)
+      if (currentLevel && updatedScore >= currentLevel.targetScore) {
+        setTimeout(() => {
+          soundEngine.playAdRewardUnlock();
+          handleCompleteLevel(updatedLevelLines, updatedScore);
         }, 420);
         return;
       }
@@ -306,28 +836,63 @@ export default function App() {
       if (remainingValidPieces.length === 0) {
         const nextTraysDealt = traysDealt + 1;
         const nextEuphoria = Math.max(0, euphoriaTraysLeft - 1);
-        const newQuotaPct = currentLevel
-          ? Math.max(
-              (updatedLevelLines / currentLevel.targetLines) * 100,
-              (updatedScore / currentLevel.targetScore) * 100
-            )
-          : (updatedLevelLines % 15) * 6.6;
 
-        const dealt = generateTrayWithDirector(
-          nextGrid,
-          'ADAPTIVE_NEAR_MISS',
-          newQuotaPct,
-          nextTraysDealt,
-          nextEuphoria
-        );
+        let nextPieces: CargoPiece[] = [];
+        if (gameMode === 'DAILY_CHALLENGE') {
+          nextPieces = generateDeterministicDailyTray(
+            nextGrid,
+            dailyStatus.date,
+            nextTraysDealt
+          );
+        } else {
+          const newQuotaPct = currentLevel
+            ? (updatedScore / currentLevel.targetScore) * 100
+            : (updatedLevelLines % 15) * 6.6;
 
-        setDockPieces(dealt.pieces);
+          const dealt = generateTrayWithDirector(
+            nextGrid,
+            'ADAPTIVE_NEAR_MISS',
+            newQuotaPct,
+            nextTraysDealt,
+            nextEuphoria,
+            activeDifficultyConfig
+          );
+          nextPieces = dealt.pieces;
+
+          if (hasExtraTraySlot) {
+            const extraTemplate =
+              CARGO_TEMPLATES[Math.floor(Math.random() * CARGO_TEMPLATES.length)];
+            nextPieces.push({
+              ...extraTemplate,
+              id: `extra_${Date.now()}`,
+              canFitOnBoard: canPieceFitAnywhere(nextGrid, extraTemplate.matrix),
+            });
+          }
+        }
+
+        setDockPieces(nextPieces);
         setTraysDealt(nextTraysDealt);
         setEuphoriaTraysLeft(nextEuphoria);
 
-        if (dealt.pieces.every((p) => !p.canFitOnBoard)) {
-          const analysis = analyzeNearMissState(nextGrid, dealt.pieces, newQuotaPct);
+        if (nextPieces.every((p) => !p.canFitOnBoard)) {
+          const newQuotaPct = currentLevel
+            ? Math.max(
+                (updatedLevelLines / currentLevel.targetLines) * 100,
+                (updatedScore / currentLevel.targetScore) * 100
+              )
+            : 94.5;
+          const analysis = analyzeNearMissState(
+            nextGrid,
+            nextPieces,
+            newQuotaPct,
+            activeDifficultyConfig.nearMissGapSize
+          );
           setNearMissAnalysis(analysis);
+          trackEvent('near_miss_shown', {
+            level: currentLevel ? currentLevel.levelNumber : 0,
+            occupancy_pct: nextDensity,
+            gap_size: analysis.gapSize,
+          });
           setBoardShake('JAM');
           soundEngine.playNearMissJam();
           setTimeout(() => {
@@ -349,9 +914,15 @@ export default function App() {
           const analysis = analyzeNearMissState(
             nextGrid,
             remainingValidPieces,
-            newQuotaPct
+            newQuotaPct,
+            activeDifficultyConfig.nearMissGapSize
           );
           setNearMissAnalysis(analysis);
+          trackEvent('near_miss_shown', {
+            level: currentLevel ? currentLevel.levelNumber : 0,
+            occupancy_pct: nextDensity,
+            gap_size: analysis.gapSize,
+          });
           setBoardShake('JAM');
           soundEngine.playNearMissJam();
           setTimeout(() => {
@@ -362,11 +933,17 @@ export default function App() {
       }
     },
     [
+      activeDifficultyConfig,
       comboStreak,
       currentLevel,
+      dailyStatus.date,
       dockPieces,
       euphoriaTraysLeft,
+      ftueStep,
+      gameMode,
       grid,
+      handleCompleteLevel,
+      hasExtraTraySlot,
       linesClearedInLevel,
       score,
       spawnFloatingCallout,
@@ -467,10 +1044,15 @@ export default function App() {
       setHoverPlacement(resolved);
 
       if (resolved && resolved.isValid) {
+        const totalCleared = resolved.clearedRows.length + resolved.clearedCols.length;
+        // Part 1 FTUE Step 2 -> Step 3 transition when player hovers over the completing position
+        if (ftueStep === 2 && totalCleared > 0) {
+          setFtueStep(3);
+        }
+
         const coordKey = `${resolved.row},${resolved.col}`;
         if (coordKey !== lastHoverCoordRef.current) {
           lastHoverCoordRef.current = coordKey;
-          const totalCleared = resolved.clearedRows.length + resolved.clearedCols.length;
           if (totalCleared > 0) {
             soundEngine.playLineTelegraph(totalCleared);
           } else {
@@ -500,14 +1082,20 @@ export default function App() {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [commitPiecePlacement, dockPieces, draggingIndex, resolveBoardPlacementFromPoint]);
+  }, [
+    commitPiecePlacement,
+    dockPieces,
+    draggingIndex,
+    ftueStep,
+    resolveBoardPlacementFromPoint,
+  ]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (gameState === 'TITLE_MENU' && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         startNewSession(gameMode, 0);
-      } else if (gameState === 'PLAYING') {
+      } else if (gameState === 'PLAYING' && ftueStep === 'DONE') {
         if (e.key === 'Escape') {
           setGameState('PAUSED');
         } else if (e.key === 'r' || e.key === 'R') {
@@ -520,10 +1108,23 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [gameMode, gameState, handleRotateBooster, startNewSession]);
+  }, [ftueStep, gameMode, gameState, handleRotateBooster, startNewSession]);
 
   const handleCompleteRewardAd = useCallback(() => {
-    setEuphoriaTraysLeft(2);
+    const adStats = recordRewardedAdWatched(pendingAdContext);
+    setUsedBoosterOrRevivalInLevel(true);
+
+    if (adStats.shouldTriggerUpsell && !creditState.isSubscriber) {
+      setShowUpsellModal(true);
+    }
+
+    if (pendingAdReward === 'FREE_10_CREDITS') {
+      const nextCredits = earnCredits(10);
+      setCreditState(nextCredits);
+      spawnFloatingCallout('+10 CREDITS!', undefined, '#FBBF24');
+      setGameState('PLAYING');
+      return;
+    }
 
     if (pendingAdReward === 'BONUS_ROTATE_PACK') {
       setRotateCharges((c) => c + 2);
@@ -532,71 +1133,71 @@ export default function App() {
     }
 
     if (pendingAdReward === 'PRECISION_FIT_SWAP') {
-      const rescueTemplate =
-        nearMissAnalysis?.recommendedRescuePiece || findBestLineClearingTemplate(grid);
-      const rescuePiece: CargoPiece = {
-        ...rescueTemplate,
-        id: `rescue_${Date.now()}`,
-        canFitOnBoard: true,
-        isCustomRescuePiece: true,
-      };
-
-      let replaced = false;
-      const nextDock = dockPieces.map((p) => {
-        if (p && !p.canFitOnBoard && !replaced) {
-          replaced = true;
-          return rescuePiece;
-        }
-        return p;
-      });
-      if (!replaced) {
-        nextDock[0] = rescuePiece;
-      }
-
-      setDockPieces(nextDock);
-      setNearMissAnalysis(null);
-      spawnFloatingCallout('PERFECT PIECE READY!', undefined, '#34D399');
-      setGameState('PLAYING');
+      applyPrecisionFitRescue();
       return;
     }
 
     if (pendingAdReward === 'CRANE_3X3_AIRLIFT') {
-      const nextGrid = grid.map((row) =>
-        row.map((cell) => {
-          if (cell.row >= 2 && cell.row <= 4 && cell.col >= 2 && cell.col <= 4) {
-            return {
-              ...cell,
-              occupied: false,
-              colorId: null,
-              ribStyle: null,
-              isAnchorCrate: false,
-            };
-          }
-          return cell;
-        })
-      );
-
-      if (boardRef.current && particleRef.current) {
-        const rect = boardRef.current.getBoundingClientRect();
-        particleRef.current.spawnLineHoistBurst(
-          rect.left + rect.width * 0.25,
-          rect.top + rect.height * 0.25,
-          rect.width * 0.5,
-          rect.height * 0.5
-        );
-      }
-
-      const updatedDock = dockPieces.map((p) =>
-        p ? { ...p, canFitOnBoard: canPieceFitAnywhere(nextGrid, p.matrix) } : null
-      );
-
-      setGrid(nextGrid);
-      setDockPieces(updatedDock);
-      setNearMissAnalysis(null);
-      spawnFloatingCallout('3×3 CLEARED!', undefined, '#38BDF8');
-      setGameState('PLAYING');
+      applyClear3x3Airlift();
     }
-  }, [dockPieces, grid, nearMissAnalysis, pendingAdReward, spawnFloatingCallout]);
+  }, [
+    applyClear3x3Airlift,
+    applyPrecisionFitRescue,
+    creditState.isSubscriber,
+    pendingAdContext,
+    pendingAdReward,
+    spawnFloatingCallout,
+  ]);
+
+  const handleRequestRewardedAd = useCallback(
+    async (
+      rewardType: AdRewardType,
+      context: 'revival' | 'bonus_credits' | 'booster'
+    ) => {
+      setPendingAdReward(rewardType);
+      setPendingAdContext(context);
+      const nativeHandled = await tryShowNativeRewardedAd();
+      if (nativeHandled) {
+        handleCompleteRewardAd();
+      } else {
+        setGameState('REWARD_AD_PLAYER');
+      }
+    },
+    [handleCompleteRewardAd]
+  );
+
+  const handleDeclineRevivalAndEndGame = useCallback(() => {
+    trackEvent('ad_declined', { context: 'revival' });
+    const occupancy = getBoardDensityPercent(grid);
+    if (gameMode === 'ENDLESS_SURGE') {
+      recordEndlessPeakOccupancy(Math.max(peakOccupancyInRun, occupancy));
+    }
+    const lvlNum = currentLevel ? currentLevel.levelNumber : 0;
+    trackEvent('level_fail', {
+      level: lvlNum,
+      board_occupancy_pct: occupancy,
+      attempt_number: levelAttemptsMapRef.current[lvlNum] || 1,
+    });
+    setGameState('GAME_OVER');
+  }, [currentLevel, gameMode, grid, peakOccupancyInRun]);
+
+  const handleProceedToNextLevel = useCallback(() => {
+    if (gameMode === 'DAILY_CHALLENGE') {
+      setGameState('TITLE_MENU');
+      return;
+    }
+    if (shouldShowInterstitialAd(levelsCompletedInSession, creditState.isSubscriber)) {
+      setGameState('INTERSTITIAL_AD_PLAYER');
+      return;
+    }
+    startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1);
+  }, [
+    creditState.isSubscriber,
+    gameMode,
+    levelIndex,
+    levelsCompletedInSession,
+    startNewSession,
+  ]);
 
   const ghostCoveredCoords = useMemo(() => {
     const map = new Set<string>();
@@ -628,12 +1229,19 @@ export default function App() {
     return set;
   }, [nearMissAnalysis]);
 
+  const effectiveSkin =
+    creditState.isSubscriber && progression.activeSkin === 'STANDARD_FLEET'
+      ? 'GOLD_MANIFEST'
+      : progression.activeSkin;
+
   // ============================================================================
   // 1. SIMPLE, ATTRACTIVE MOBILE TITLE SCREEN
   // ============================================================================
   if (gameState === 'TITLE_MENU') {
+    const dailyNeedsAttention = !dailyStatus.completed;
+
     return (
-      <main className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col items-center justify-center px-6 select-none">
+      <main className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col items-center justify-between px-6 py-5 select-none">
         <OfflineIndicator />
 
         {/* Atmospheric Twilight Port Backdrop */}
@@ -652,22 +1260,69 @@ export default function App() {
         {/* Measured Contrast Scrim */}
         <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/55" />
 
+        {/* Top Bar: Captain Rank Badge, Streak & Credit Store Button */}
+        <div className="relative z-10 w-full max-w-sm flex items-center justify-between">
+          <button
+            onClick={() => setShowManifestModal(true)}
+            className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 flex items-center gap-2 text-xs font-bold text-white cursor-pointer hover:border-amber-400/60"
+          >
+            <Shield className="w-4 h-4 text-amber-400" />
+            <span>{currentRankTier.title}</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            {streakState.currentStreak > 0 && (
+              <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/40 flex items-center gap-1 text-xs font-mono-tabular font-bold text-amber-300">
+                <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
+                <span>{streakState.currentStreak}d</span>
+              </div>
+            )}
+
+            <button
+              onClick={() => setShowStoreModal(true)}
+              className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/50 flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-amber-300 cursor-pointer hover:bg-slate-800"
+            >
+              <Coins className="w-3.5 h-3.5 text-amber-400" />
+              <span>{creditState.balance}</span>
+            </button>
+
+            <button
+              onClick={() => setShowScoringGuideModal(true)}
+              className="p-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-amber-300 hover:border-amber-400/60 cursor-pointer"
+              aria-label="Scoring & Level Targets Guide"
+              title="Scoring & Level Targets"
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
         {/* Clean Centered Hero Column */}
-        <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center space-y-7">
+        <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center space-y-5">
           {/* Tactile 2×2 Cargo Block Emblem + Title Lockup */}
-          <div className="flex flex-col items-center space-y-4">
+          <div className="flex flex-col items-center space-y-3">
             <div className="grid grid-cols-2 gap-2 p-3 bg-slate-900/90 border border-slate-700/80 rounded-2xl shadow-2xl">
-              <div className="w-12 h-12">
-                <CargoTileSVG colorId="CYAN" ribStyle="CORRUGATED" />
+              <div className="w-11 h-11">
+                <CargoTileSVG colorId="CYAN" ribStyle="CORRUGATED" skinId={effectiveSkin} />
               </div>
-              <div className="w-12 h-12">
-                <CargoTileSVG colorId="AMBER" ribStyle="TANK" isAnchorCrate={true} />
+              <div className="w-11 h-11">
+                <CargoTileSVG
+                  colorId="AMBER"
+                  ribStyle="TANK"
+                  skinId={effectiveSkin}
+                  isAnchorCrate={true}
+                />
               </div>
-              <div className="w-12 h-12">
-                <CargoTileSVG colorId="EMERALD" ribStyle="BATTERY" isTelegraphClear={true} />
+              <div className="w-11 h-11">
+                <CargoTileSVG
+                  colorId="EMERALD"
+                  ribStyle="BATTERY"
+                  skinId={effectiveSkin}
+                  isTelegraphClear={true}
+                />
               </div>
-              <div className="w-12 h-12">
-                <CargoTileSVG colorId="RUST" ribStyle="HAZARD" />
+              <div className="w-11 h-11">
+                <CargoTileSVG colorId="RUST" ribStyle="HAZARD" skinId={effectiveSkin} />
               </div>
             </div>
 
@@ -690,7 +1345,6 @@ export default function App() {
               </text>
             </svg>
 
-            {/* Clean Unboxed High Score Readout */}
             <div className="flex items-center gap-2 text-sm text-amber-400 font-mono-tabular font-semibold">
               <Trophy className="w-4 h-4" />
               <span>BEST SCORE: {highScore.toLocaleString()}</span>
@@ -722,21 +1376,124 @@ export default function App() {
           </div>
 
           {/* Big Primary Play Button */}
-          <div className="w-full">
+          <div className="w-full space-y-2.5">
             <button
-              onClick={() => startNewSession(gameMode, 0)}
+              onClick={() =>
+                startNewSession(
+                  gameMode === 'DAILY_CHALLENGE' ? 'MANIFEST_CAMPAIGN' : gameMode,
+                  levelIndex
+                )
+              }
               className="w-full py-4 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 active:scale-[0.98] text-slate-950 font-display text-2xl font-bold tracking-wider rounded-2xl shadow-2xl transition-all flex items-center justify-center gap-3 cursor-pointer"
             >
               <Play className="w-6 h-6 fill-current" />
               <span>PLAY NOW</span>
             </button>
+
+            {/* Daily Challenge Button with Pulsing Indicator if not completed today */}
+            <button
+              onClick={() => {
+                if (!dailyStatus.completed && !dailyStatus.attempted) {
+                  startNewSession('DAILY_CHALLENGE', 0);
+                }
+              }}
+              disabled={dailyStatus.completed || dailyStatus.attempted}
+              className={`relative w-full py-3 px-4 rounded-xl border font-bold text-xs flex items-center justify-between transition-all ${
+                dailyStatus.completed
+                  ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 cursor-default'
+                  : dailyStatus.attempted
+                  ? 'bg-slate-900/70 border-slate-800 text-slate-500 cursor-not-allowed'
+                  : 'bg-slate-900/90 hover:bg-slate-800 border-emerald-400/60 text-white cursor-pointer'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-emerald-400" />
+                <span>
+                  {dailyStatus.completed
+                    ? "Today's Manifest Completed"
+                    : dailyStatus.attempted
+                    ? "Today's Manifest Attempted (Come Back Tomorrow)"
+                    : "Daily Challenge — Today's Manifest: Clear 8 Lines"}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono-tabular text-amber-400">+50 CR</span>
+                {dailyNeedsAttention && !dailyStatus.attempted && (
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+                )}
+              </div>
+            </button>
           </div>
 
-          {/* Single Flat Control-Hint Line */}
-          <div className="text-xs text-slate-400">
-            Drag blocks to grid · Fill rows or columns to clear
+          {/* Compact Meta-Progression Row: Cargo Manifest & Weekly League */}
+          <div className="w-full grid grid-cols-2 gap-2">
+            <button
+              onClick={() => setShowManifestModal(true)}
+              className="py-2.5 px-3 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Box className="w-4 h-4 text-amber-400" />
+              <span>Manifest ({progression.cargoManifest.length}/19)</span>
+            </button>
+
+            <button
+              onClick={() => setShowLeaderboardModal(true)}
+              className="py-2.5 px-3 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Trophy className="w-4 h-4 text-cyan-400" />
+              <span>Weekly League</span>
+            </button>
           </div>
         </div>
+
+        {/* Single Flat Control-Hint Line */}
+        <div className="relative z-10 text-xs text-slate-400">
+          Drag blocks to grid · Fill rows or columns to clear
+        </div>
+
+        {/* Modals accessible from Title Screen */}
+        {showDailyStreakModal && pendingStreakReward && (
+          <DailyStreakModal
+            streakState={streakState}
+            todayReward={pendingStreakReward}
+            onClaimReward={handleClaimDailyStreak}
+          />
+        )}
+
+        {showStoreModal && (
+          <StoreModal
+            creditState={creditState}
+            onUpdateCredits={setCreditState}
+            onWatchAdForCredits={() => {
+              setShowStoreModal(false);
+              handleRequestRewardedAd('FREE_10_CREDITS', 'bonus_credits');
+            }}
+            onClose={() => setShowStoreModal(false)}
+          />
+        )}
+
+        {showManifestModal && (
+          <ManifestScreen
+            progression={progression}
+            isSubscriber={creditState.isSubscriber}
+            onUpdateProgression={setProgression}
+            onClose={() => setShowManifestModal(false)}
+          />
+        )}
+
+        {showLeaderboardModal && (
+          <LeaderboardModal
+            playerRankTitle={currentRankTier.title}
+            onClose={() => setShowLeaderboardModal(false)}
+          />
+        )}
+
+        {showScoringGuideModal && (
+          <ScoringGuideModal
+            currentLevelNumber={currentLevel?.levelNumber}
+            currentTargetScore={currentLevel?.targetScore}
+            onClose={() => setShowScoringGuideModal(false)}
+          />
+        )}
       </main>
     );
   }
@@ -744,17 +1501,44 @@ export default function App() {
   // ============================================================================
   // 2. CLEAN, DISTRACTION-FREE GAMEPLAY VIEW
   // ============================================================================
+  const isTutorialActive = ftueStep !== 'DONE';
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col justify-between select-none">
       <OfflineIndicator />
       <ParticleCanvas ref={particleRef} />
 
+      {/* Part 1 — FTUE Tutorial Overlay (Rendered above ParticleCanvas) */}
+      {isTutorialActive && (
+        <FTUETutorialOverlay
+          step={ftueStep}
+          onDismissCelebration={() => {
+            markFTUEComplete();
+            setFtueStep('DONE');
+            if (pendingStreakReward) {
+              setShowDailyStreakModal(true);
+            }
+            startNewSession('MANIFEST_CAMPAIGN', 0);
+          }}
+        />
+      )}
+
       {/* MINIMAL PERIMETER TOP BAR */}
       <header className="relative z-30 w-full max-w-md mx-auto px-4 pt-3 pb-1 flex items-center justify-between">
-        {/* Best Score */}
-        <div className="flex items-center gap-1.5 text-amber-400 font-mono-tabular">
-          <Trophy className="w-4 h-4 shrink-0" />
-          <span className="text-sm font-bold">{highScore.toLocaleString()}</span>
+        {/* Best Score & Credit Balance */}
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 text-amber-400 font-mono-tabular">
+            <Trophy className="w-4 h-4 shrink-0" />
+            <span className="text-xs font-bold">{highScore.toLocaleString()}</span>
+          </div>
+
+          <button
+            onClick={() => !isTutorialActive && setShowStoreModal(true)}
+            className="px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/40 flex items-center gap-1 text-xs font-mono-tabular font-bold text-amber-300 cursor-pointer"
+          >
+            <Coins className="w-3.5 h-3.5 text-amber-400" />
+            <span>{creditState.balance}</span>
+          </button>
         </div>
 
         {/* Center Main Score */}
@@ -762,8 +1546,17 @@ export default function App() {
           {score.toLocaleString()}
         </div>
 
-        {/* Audio & Pause Controls */}
+        {/* Help ('?'), Audio & Pause Controls */}
         <div className="flex items-center gap-1.5">
+          <button
+            onClick={() => setShowScoringGuideModal(true)}
+            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-amber-300 hover:text-amber-200 cursor-pointer"
+            aria-label="Scoring & Level Targets"
+            title="Scoring & Level Targets"
+          >
+            <HelpCircle className="w-4 h-4" />
+          </button>
+
           <button
             onClick={handleToggleMute}
             className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
@@ -772,23 +1565,31 @@ export default function App() {
             {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
           </button>
 
-          <button
-            onClick={() => setGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')}
-            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
-            aria-label="Pause Game"
-          >
-            <Pause className="w-4 h-4" />
-          </button>
+          {!isTutorialActive && (
+            <button
+              onClick={() => setGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')}
+              className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
+              aria-label="Pause Game"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Clean Progress Bar (For Campaign Mode) */}
-      {currentLevel && (
+      {/* Clean Progress Bar (Campaign Target Points or Daily Challenge Lines) */}
+      {(currentLevel || gameMode === 'DAILY_CHALLENGE') && (
         <div className="w-full max-w-md mx-auto px-4">
           <div className="flex items-center justify-between text-xs text-slate-400 font-mono-tabular mb-1">
-            <span>LEVEL {currentLevel.levelNumber}</span>
+            <span>
+              {gameMode === 'DAILY_CHALLENGE'
+                ? "TODAY'S MANIFEST: CLEAR 8 LINES"
+                : `LEVEL ${currentLevel?.levelNumber} · ${currentRankTier.title.toUpperCase()}`}
+            </span>
             <span className="text-emerald-400 font-semibold">
-              {linesClearedInLevel} / {currentLevel.targetLines} LINES
+              {gameMode === 'DAILY_CHALLENGE'
+                ? `${linesClearedInLevel} / ${DAILY_CHALLENGE_TARGET_LINES} LINES`
+                : `${score.toLocaleString()} / ${currentLevel?.targetScore.toLocaleString()} PTS`}
             </span>
           </div>
           <div className="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
@@ -811,6 +1612,8 @@ export default function App() {
               ? 'scale-[0.992] border-slate-700'
               : boardShake === 'JAM'
               ? 'translate-x-1 border-amber-500'
+              : creditState.isSubscriber
+              ? 'border-amber-400/70'
               : 'border-slate-700/90'
           }`}
         >
@@ -845,6 +1648,10 @@ export default function App() {
                 const isTelegraphLine =
                   telegraphedRows.has(rIdx) || telegraphedCols.has(cIdx);
                 const isNearMissSocket = nearMissMissingSet.has(coordKey);
+                const isFTUETargetCell =
+                  (ftueStep === 2 || ftueStep === 3) &&
+                  rIdx === 4 &&
+                  (cIdx === 3 || cIdx === 4 || cIdx === 5);
 
                 return (
                   <button
@@ -863,6 +1670,13 @@ export default function App() {
                           clearedRows,
                           clearedCols,
                         });
+                        if (
+                          ftueStep === 2 &&
+                          valid &&
+                          clearedRows.length + clearedCols.length > 0
+                        ) {
+                          setFtueStep(3);
+                        }
                       }
                     }}
                     onClick={() => {
@@ -877,6 +1691,8 @@ export default function App() {
                         ? 'bg-emerald-500/20 ring-2 ring-emerald-400'
                         : isGhostCell && !hoverPlacement?.isValid
                         ? 'bg-rose-500/25 ring-1 ring-rose-400'
+                        : isFTUETargetCell
+                        ? 'bg-emerald-500/20 ring-2 ring-emerald-400 animate-pulse'
                         : isNearMissSocket
                         ? 'bg-amber-500/25 ring-2 ring-amber-400 animate-pulse-fast'
                         : 'bg-[#0F172A]/90 hover:bg-slate-900 border border-slate-800/80'
@@ -892,6 +1708,7 @@ export default function App() {
                         <CargoTileSVG
                           colorId={cell.colorId}
                           ribStyle={cell.ribStyle}
+                          skinId={effectiveSkin}
                           isAnchorCrate={cell.isAnchorCrate}
                           isTelegraphClear={isTelegraphLine}
                         />
@@ -902,6 +1719,7 @@ export default function App() {
                       <CargoTileSVG
                         colorId={activePiece.colorId}
                         ribStyle={activePiece.ribStyle}
+                        skinId={effectiveSkin}
                         isGhostPreview={true}
                         isTelegraphClear={isTelegraphLine}
                       />
@@ -914,10 +1732,13 @@ export default function App() {
         </div>
       </main>
 
-      {/* CLEAN BOTTOM DOCK: 3 BLOCK SLOTS + SIMPLE ROTATE/CRANE BUTTONS */}
+      {/* CLEAN BOTTOM DOCK: 3 (OR 4) BLOCK SLOTS + COMPACT BOOSTERS */}
       <footer className="relative z-30 w-full max-w-md mx-auto px-4 pb-4 pt-1 space-y-2.5">
-        {/* 3 Clean Block Slots (No text clutter inside slots) */}
-        <div className="grid grid-cols-3 gap-2.5 bg-[#161F30] border border-slate-800 p-2.5 rounded-2xl">
+        <div
+          className={`grid ${
+            hasExtraTraySlot ? 'grid-cols-4' : 'grid-cols-3'
+          } gap-2.5 bg-[#161F30] border border-slate-800 p-2.5 rounded-2xl`}
+        >
           {dockPieces.map((piece, idx) => {
             if (!piece) {
               return (
@@ -930,9 +1751,11 @@ export default function App() {
 
             const isSelected = activePieceIndex === idx;
             const isBeingDragged = draggingIndex === idx;
+            const isFTUEHighlightedPiece =
+              (ftueStep === 1 || ftueStep === 2 || ftueStep === 3) && idx === 0;
             const pRows = piece.matrix.length;
             const pCols = piece.matrix[0].length;
-            const tilePx = Math.max(16, Math.min(24, Math.floor(72 / Math.max(pRows, pCols))));
+            const tilePx = Math.max(15, Math.min(24, Math.floor(68 / Math.max(pRows, pCols))));
 
             return (
               <div
@@ -949,7 +1772,9 @@ export default function App() {
                   setSelectedPieceIndex(selectedPieceIndex === idx ? null : idx);
                 }}
                 className={`relative h-24 rounded-xl border flex items-center justify-center transition-all cursor-grab active:cursor-grabbing ${
-                  isSelected
+                  isFTUEHighlightedPiece
+                    ? 'bg-slate-800 border-2 border-amber-400 ring-4 ring-amber-400/40 animate-pulse shadow-xl'
+                    : isSelected
                     ? 'bg-slate-800 border-amber-400 shadow-lg scale-[1.03]'
                     : piece.isCustomRescuePiece
                     ? 'bg-emerald-950/40 border-emerald-400'
@@ -975,6 +1800,7 @@ export default function App() {
                             <CargoTileSVG
                               colorId={piece.colorId}
                               ribStyle={piece.ribStyle}
+                              skinId={effectiveSkin}
                               isTelegraphClear={Boolean(piece.isCustomRescuePiece)}
                             />
                           ) : null}
@@ -988,30 +1814,55 @@ export default function App() {
           })}
         </div>
 
-        {/* Compact Bottom Utility Actions */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            onClick={handleRotateBooster}
-            className="py-2.5 px-4 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
-          >
-            <RotateCw className="w-4 h-4 text-amber-400" />
-            <span>Rotate</span>
-            <span className="font-mono-tabular text-amber-400 font-bold">
-              {rotateCharges > 0 ? `(${rotateCharges})` : '(Ad)'}
-            </span>
-          </button>
+        {/* Compact Bottom Utility Boosters (Hidden during 3-step FTUE so player focuses on dragging) */}
+        {!isTutorialActive && (
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              onClick={handleRotateBooster}
+              className="py-2.5 px-2.5 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Rotate</span>
+              <span className="font-mono-tabular text-amber-400 font-bold">
+                {rotateCharges > 0 ? `(${rotateCharges})` : '(10 Cr)'}
+              </span>
+            </button>
 
-          <button
-            onClick={() => {
-              setPendingAdReward('CRANE_3X3_AIRLIFT');
-              setGameState('REWARD_AD_PLAYER');
-            }}
-            className="py-2.5 px-4 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-cyan-300 transition-colors cursor-pointer"
-          >
-            <Tv className="w-4 h-4 text-cyan-400" />
-            <span>Clear 3×3 (Ad)</span>
-          </button>
-        </div>
+            <button
+              onClick={() => {
+                if (creditState.balance >= CREDIT_COSTS.CLEAR_3X3_CENTER) {
+                  if (
+                    trySpendCreditsWithUpsell(
+                      CREDIT_COSTS.CLEAR_3X3_CENTER,
+                      'clear_3x3'
+                    )
+                  ) {
+                    applyClear3x3Airlift();
+                  }
+                } else {
+                  handleRequestRewardedAd('CRANE_3X3_AIRLIFT', 'booster');
+                }
+              }}
+              className="py-2.5 px-2.5 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-cyan-300 transition-colors cursor-pointer"
+            >
+              <Wrench className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span>3×3 ({CREDIT_COSTS.CLEAR_3X3_CENTER} Cr)</span>
+            </button>
+
+            <button
+              onClick={handleExtraTraySlotBooster}
+              disabled={hasExtraTraySlot}
+              className={`py-2.5 px-2.5 border rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+                hasExtraTraySlot
+                  ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-400 cursor-default'
+                  : 'bg-[#161F30] hover:bg-slate-800 border-slate-700 text-emerald-300 cursor-pointer'
+              }`}
+            >
+              <PlusSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>{hasExtraTraySlot ? '4 Slots' : `+Slot (${CREDIT_COSTS.EXTRA_TRAY_SLOT} Cr)`}</span>
+            </button>
+          </div>
+        )}
       </footer>
 
       {/* FLOATING DRAG FOLLOWER */}
@@ -1037,6 +1888,7 @@ export default function App() {
                     <CargoTileSVG
                       colorId={activePiece.colorId}
                       ribStyle={activePiece.ribStyle}
+                      skinId={effectiveSkin}
                     />
                   ) : null}
                 </div>
@@ -1060,6 +1912,17 @@ export default function App() {
               >
                 Resume
               </button>
+
+              {gameMode === 'MANIFEST_CAMPAIGN' && (
+                <button
+                  onClick={handleSkipLevelBooster}
+                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <FastForward className="w-3.5 h-3.5" />
+                  <span>Skip Level ({CREDIT_COSTS.SKIP_LEVEL} Credits)</span>
+                </button>
+              )}
+
               <button
                 onClick={() => startNewSession(gameMode, levelIndex)}
                 className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-xs cursor-pointer"
@@ -1081,11 +1944,26 @@ export default function App() {
       {gameState === 'NEAR_MISS_REVIVAL' && nearMissAnalysis && (
         <NearMissRevivalModal
           analysis={nearMissAnalysis}
+          creditBalance={creditState.balance}
           onStartRewardAd={(rewardType) => {
-            setPendingAdReward(rewardType);
-            setGameState('REWARD_AD_PLAYER');
+            handleRequestRewardedAd(rewardType, 'revival');
           }}
-          onDeclineAndEndShift={() => setGameState('GAME_OVER')}
+          onSpendCreditsForRevival={(rewardType) => {
+            const cost =
+              rewardType === 'PRECISION_FIT_SWAP'
+                ? CREDIT_COSTS.PERFECT_FIT_PIECE
+                : CREDIT_COSTS.CLEAR_3X3_CENTER;
+            const boosterTag =
+              rewardType === 'PRECISION_FIT_SWAP' ? 'perfect_fit' : 'clear_3x3';
+            if (trySpendCreditsWithUpsell(cost, boosterTag)) {
+              if (rewardType === 'PRECISION_FIT_SWAP') {
+                applyPrecisionFitRescue();
+              } else {
+                applyClear3x3Airlift();
+              }
+            }
+          }}
+          onDeclineAndEndShift={handleDeclineRevivalAndEndGame}
         />
       )}
 
@@ -1094,21 +1972,44 @@ export default function App() {
         <SimulatedRewardAdModal
           rewardType={pendingAdReward}
           onCompleteAd={handleCompleteRewardAd}
-          onCancelAd={() =>
-            setGameState(nearMissAnalysis ? 'NEAR_MISS_REVIVAL' : 'PLAYING')
-          }
+          onCancelAd={() => {
+            trackEvent('ad_declined', { context: pendingAdContext });
+            setGameState(nearMissAnalysis ? 'NEAR_MISS_REVIVAL' : 'PLAYING');
+          }}
         />
       )}
 
-      {/* LEVEL COMPLETE MODAL */}
+      {/* PART 5 — INTERSTITIAL AD OVERLAY (Every 3rd Level Completion Only) */}
+      {gameState === 'INTERSTITIAL_AD_PLAYER' && (
+        <SimulatedRewardAdModal
+          rewardType="PRECISION_FIT_SWAP"
+          isInterstitial={true}
+          onCompleteAd={() => {
+            recordInterstitialAdWatched();
+            startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1);
+          }}
+          onCancelAd={() => {
+            startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1);
+          }}
+        />
+      )}
+
+      {/* LEVEL COMPLETE / DAILY CHALLENGE COMPLETE MODAL */}
       {gameState === 'ROUND_SUMMARY' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85">
           <div className="w-full max-w-sm bg-[#141C2B] border border-emerald-500/50 rounded-2xl p-6 space-y-5 text-center shadow-2xl">
             <div className="flex flex-col items-center gap-2">
               <Trophy className="w-10 h-10 text-amber-400" />
               <h2 className="font-display text-3xl font-bold text-white">
-                LEVEL CLEARED!
+                {gameMode === 'DAILY_CHALLENGE'
+                  ? 'DAILY MANIFEST CLEARED!'
+                  : 'LEVEL CLEARED!'}
               </h2>
+              <div className="text-xs font-mono-tabular text-emerald-400 font-bold">
+                {gameMode === 'DAILY_CHALLENGE'
+                  ? `+${DAILY_CHALLENGE_CREDIT_REWARD} CREDITS & DAILY BADGE EARNED`
+                  : 'CREDITS DEPOSITED TO FLEET ACCOUNT'}
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 font-mono-tabular">
@@ -1127,10 +2028,12 @@ export default function App() {
             </div>
 
             <button
-              onClick={() => startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1)}
+              onClick={handleProceedToNextLevel}
               className="w-full py-3.5 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>Next Level</span>
+              <span>
+                {gameMode === 'DAILY_CHALLENGE' ? 'Return to Harbor' : 'Next Level'}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1153,30 +2056,86 @@ export default function App() {
                 </div>
               </div>
               <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-400">Best</div>
+                <div className="text-xs text-slate-400">Best Score</div>
                 <div className="text-xl font-bold text-amber-400 mt-1">
                   {highScore.toLocaleString()}
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                onClick={() => startNewSession(gameMode, levelIndex)}
-                className="flex-1 py-3.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Play Again</span>
-              </button>
+            <div className="space-y-2.5">
+              {gameMode !== 'DAILY_CHALLENGE' && (
+                <button
+                  onClick={() => startNewSession(gameMode, levelIndex)}
+                  className="w-full py-3.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Play Again</span>
+                </button>
+              )}
+
+              {gameMode === 'MANIFEST_CAMPAIGN' && (
+                <button
+                  onClick={handleSkipLevelBooster}
+                  className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <FastForward className="w-3.5 h-3.5" />
+                  <span>Skip This Level ({CREDIT_COSTS.SKIP_LEVEL} Credits)</span>
+                </button>
+              )}
+
               <button
                 onClick={() => setGameState('TITLE_MENU')}
-                className="py-3.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-sm cursor-pointer"
+                className="w-full py-2.5 text-xs text-slate-400 hover:text-white cursor-pointer"
               >
-                Home
+                Back to Title
               </button>
             </div>
           </div>
         </div>
+      )}
+
+      {/* STORE MODAL (In-Game Access) */}
+      {showStoreModal && (
+        <StoreModal
+          creditState={creditState}
+          onUpdateCredits={setCreditState}
+          onWatchAdForCredits={() => {
+            setShowStoreModal(false);
+            handleRequestRewardedAd('FREE_10_CREDITS', 'bonus_credits');
+          }}
+          onClose={() => setShowStoreModal(false)}
+        />
+      )}
+
+      {/* HARBOR MASTER PASS SUBSCRIPTION UPSELL MODAL */}
+      {showUpsellModal && (
+        <SubscriptionUpsellModal
+          onUpdateCredits={setCreditState}
+          onOpenFullStore={() => {
+            setShowUpsellModal(false);
+            setShowStoreModal(true);
+          }}
+          onDismiss={() => setShowUpsellModal(false)}
+        />
+      )}
+
+      {/* CAPTAIN RANK-UP CELEBRATION MODAL */}
+      {rankUpCelebrationTitle && (
+        <RankUpCelebrationModal
+          newTitle={rankUpCelebrationTitle}
+          captainRank={progression.captainRank}
+          onContinue={() => setRankUpCelebrationTitle(null)}
+        />
+      )}
+
+      {/* '?' SCORING & LEVEL TARGETS GUIDE MODAL */}
+      {showScoringGuideModal && (
+        <ScoringGuideModal
+          currentLevelNumber={currentLevel?.levelNumber}
+          currentTargetScore={currentLevel?.targetScore}
+          onClose={() => setShowScoringGuideModal(false)}
+        />
       )}
     </div>
   );

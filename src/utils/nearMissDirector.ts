@@ -7,6 +7,11 @@ import {
   ManifestLevel,
   NearMissAnalysis,
 } from '../types/game';
+import {
+  DEFAULT_DIFFICULTY_CURVE,
+  getTargetScoreForLevel,
+  LevelDifficultyConfig,
+} from './difficultyConfig';
 
 export const GRID_SIZE = 8;
 
@@ -157,7 +162,7 @@ export const CARGO_TEMPLATES: CargoPieceTemplate[] = [
     weightClass: 'MEDIUM',
   },
 
-  // HEAVY MODULES (Used for big clears & Near-Miss squeezes)
+  // HEAVY MODULES
   {
     templateId: 'GIRDER_1X4_H',
     name: 'FEU Long Container H',
@@ -222,76 +227,101 @@ export const CARGO_TEMPLATES: CargoPieceTemplate[] = [
   },
 ];
 
+const PORT_NAMES = [
+  'ROTTERDAM AUTOMATED BAY',
+  'SINGAPORE DEEPWATER DECK',
+  'HAMBURG HEAVY GANTRY',
+  'YOKOHAMA TITAN TERMINAL',
+  'ANTWERP MAGNETIC PIER',
+  'BUSANMEGA FREIGHT DOCK',
+  'LOS ANGELES HARBOR HOLD',
+  'VALENCIA CONTAINER BERTH',
+];
+
 export const MANIFEST_LEVELS: ManifestLevel[] = [
   {
     levelNumber: 1,
     portName: 'SECTOR 01 // ROTTERDAM AUTOMATED BAY',
-    subtitle: 'Clear 8 Full Freight Lines or Reach 1,800 PTS',
-    targetLines: 8,
-    targetScore: 1800,
+    subtitle: 'Reach 5,000 PTS to Clear Level',
+    targetLines: 16,
+    targetScore: 5000,
     anchorCratesCount: 4,
-    preboltedPattern: [
-      { row: 3, col: 3, colorId: 'AMBER', isAnchor: true },
-      { row: 3, col: 4, colorId: 'AMBER', isAnchor: true },
-      { row: 4, col: 3, colorId: 'AMBER', isAnchor: true },
-      { row: 4, col: 4, colorId: 'AMBER', isAnchor: true },
-    ],
+    preboltedPattern: [],
   },
   {
     levelNumber: 2,
     portName: 'SECTOR 02 // SINGAPORE DEEPWATER DECK',
-    subtitle: 'Clear 12 Full Freight Lines or Reach 3,200 PTS',
-    targetLines: 12,
-    targetScore: 3200,
-    anchorCratesCount: 6,
-    preboltedPattern: [
-      { row: 2, col: 2, colorId: 'CYAN', isAnchor: true },
-      { row: 2, col: 5, colorId: 'CYAN', isAnchor: true },
-      { row: 3, col: 3, colorId: 'RUST', isAnchor: true },
-      { row: 4, col: 4, colorId: 'RUST', isAnchor: true },
-      { row: 5, col: 2, colorId: 'CYAN', isAnchor: true },
-      { row: 5, col: 5, colorId: 'CYAN', isAnchor: true },
-    ],
+    subtitle: 'Reach 5,000 PTS to Clear Level',
+    targetLines: 16,
+    targetScore: 5000,
+    anchorCratesCount: 4,
+    preboltedPattern: [],
   },
   {
     levelNumber: 3,
     portName: 'SECTOR 03 // HAMBURG HEAVY GANTRY',
-    subtitle: 'Clear 15 Full Freight Lines or Reach 4,800 PTS',
-    targetLines: 15,
-    targetScore: 4800,
-    anchorCratesCount: 8,
-    preboltedPattern: [
-      { row: 1, col: 1, colorId: 'VIOLET', isAnchor: true },
-      { row: 1, col: 6, colorId: 'VIOLET', isAnchor: true },
-      { row: 2, col: 3, colorId: 'AMBER', isAnchor: true },
-      { row: 2, col: 4, colorId: 'AMBER', isAnchor: true },
-      { row: 5, col: 3, colorId: 'AMBER', isAnchor: true },
-      { row: 5, col: 4, colorId: 'AMBER', isAnchor: true },
-      { row: 6, col: 1, colorId: 'VIOLET', isAnchor: true },
-      { row: 6, col: 6, colorId: 'VIOLET', isAnchor: true },
-    ],
+    subtitle: 'Reach 5,000 PTS to Clear Level',
+    targetLines: 16,
+    targetScore: 5000,
+    anchorCratesCount: 5,
+    preboltedPattern: [],
   },
   {
     levelNumber: 4,
     portName: 'SECTOR 04 // YOKOHAMA TITAN TERMINAL',
-    subtitle: 'Clear 18 Full Freight Lines or Reach 6,500 PTS',
-    targetLines: 18,
-    targetScore: 6500,
-    anchorCratesCount: 10,
-    preboltedPattern: [
-      { row: 0, col: 3, colorId: 'RUST', isAnchor: true },
-      { row: 0, col: 4, colorId: 'RUST', isAnchor: true },
-      { row: 3, col: 0, colorId: 'EMERALD', isAnchor: true },
-      { row: 4, col: 0, colorId: 'EMERALD', isAnchor: true },
-      { row: 3, col: 3, colorId: 'TITANIUM', isAnchor: true },
-      { row: 4, col: 4, colorId: 'TITANIUM', isAnchor: true },
-      { row: 3, col: 7, colorId: 'EMERALD', isAnchor: true },
-      { row: 4, col: 7, colorId: 'EMERALD', isAnchor: true },
-      { row: 7, col: 3, colorId: 'RUST', isAnchor: true },
-      { row: 7, col: 4, colorId: 'RUST', isAnchor: true },
-    ],
+    subtitle: 'Reach 5,000 PTS to Clear Level',
+    targetLines: 16,
+    targetScore: 5000,
+    anchorCratesCount: 5,
+    preboltedPattern: [],
   },
 ];
+
+/**
+ * Generates a ManifestLevel descriptor for any campaign level (1 to 9999)
+ * using the 4 point tiers:
+ * - Levels 1–20:   5,000 PTS
+ * - Levels 21–50:  10,000 PTS
+ * - Levels 51–80:  15,000 PTS
+ * - Levels 81–100: 20,000 PTS
+ */
+export function getManifestLevelSpec(levelIndex: number): ManifestLevel {
+  if (levelIndex < MANIFEST_LEVELS.length) {
+    return MANIFEST_LEVELS[levelIndex];
+  }
+  const levelNumber = levelIndex + 1;
+  const port = PORT_NAMES[levelIndex % PORT_NAMES.length];
+  const targetScore = getTargetScoreForLevel(levelNumber);
+
+  // Calibrate starting anchor crates & estimated line benchmark to match difficulty band
+  const anchorCratesCount =
+    levelNumber <= 20
+      ? Math.min(6, 4 + Math.floor(levelNumber / 7))
+      : levelNumber <= 50
+      ? Math.min(8, 6 + Math.floor((levelNumber - 20) / 12))
+      : levelNumber <= 80
+      ? Math.min(10, 8 + Math.floor((levelNumber - 50) / 15))
+      : Math.min(12, 10 + Math.floor((levelNumber - 80) / 10));
+
+  const targetLines =
+    levelNumber <= 20
+      ? 16
+      : levelNumber <= 50
+      ? 30
+      : levelNumber <= 80
+      ? 42
+      : 55;
+
+  return {
+    levelNumber,
+    portName: `SECTOR ${String(levelNumber).padStart(2, '0')} // ${port}`,
+    subtitle: `Reach ${targetScore.toLocaleString()} PTS to Clear Level`,
+    targetLines,
+    targetScore,
+    anchorCratesCount,
+    preboltedPattern: [],
+  };
+}
 
 export function createEmptyGrid(): GridCell[][] {
   return Array.from({ length: GRID_SIZE }, (_, row) =>
@@ -329,8 +359,6 @@ export function createGridForLevel(level: ManifestLevel | null): GridCell[][] {
   const targetCount = Math.max(4, Math.min(12, level.anchorCratesCount));
   let placed = 0;
 
-  // 50% chance to stamp 1-2 random polyomino shapes at random positions,
-  // 50% chance to scatter random mini-clusters across the 8x8 deck
   const useShapeStamp = Math.random() < 0.55;
 
   if (useShapeStamp) {
@@ -366,7 +394,6 @@ export function createGridForLevel(level: ManifestLevel | null): GridCell[][] {
     }
   }
 
-  // Fill any remaining count with randomized scattered blocks (avoiding over-filling any single row/col)
   let safety = 0;
   while (placed < targetCount && safety < 100) {
     safety++;
@@ -430,11 +457,21 @@ export function getBoardDensityPercent(grid: GridCell[][]): number {
   return Math.round((occupied / (GRID_SIZE * GRID_SIZE)) * 100);
 }
 
-export function canPlacePieceAt(grid: GridCell[][], matrix: number[][], startRow: number, startCol: number): boolean {
+export function canPlacePieceAt(
+  grid: GridCell[][],
+  matrix: number[][],
+  startRow: number,
+  startCol: number
+): boolean {
   const pRows = matrix.length;
   const pCols = matrix[0].length;
 
-  if (startRow < 0 || startCol < 0 || startRow + pRows > GRID_SIZE || startCol + pCols > GRID_SIZE) {
+  if (
+    startRow < 0 ||
+    startCol < 0 ||
+    startRow + pRows > GRID_SIZE ||
+    startCol + pCols > GRID_SIZE
+  ) {
     return false;
   }
 
@@ -489,7 +526,6 @@ export function getLinesClearedByPlacement(
     return { clearedRows: [], clearedCols: [] };
   }
 
-  // Create virtual occupancy grid
   const occ: boolean[][] = grid.map((row) => row.map((cell) => cell.occupied));
   for (let r = 0; r < matrix.length; r++) {
     for (let c = 0; c < matrix[0].length; c++) {
@@ -529,7 +565,12 @@ export function simulatePlacementAndClear(
   template: CargoPieceTemplate,
   startRow: number,
   startCol: number
-): { nextGrid: GridCell[][]; clearedRows: number[]; clearedCols: number[]; anchorsCleared: number } {
+): {
+  nextGrid: GridCell[][];
+  clearedRows: number[];
+  clearedCols: number[];
+  anchorsCleared: number;
+} {
   const nextGrid = cloneGrid(grid);
   const { matrix, colorId, ribStyle } = template;
 
@@ -549,7 +590,12 @@ export function simulatePlacementAndClear(
     }
   }
 
-  const { clearedRows, clearedCols } = getLinesClearedByPlacement(grid, matrix, startRow, startCol);
+  const { clearedRows, clearedCols } = getLinesClearedByPlacement(
+    grid,
+    matrix,
+    startRow,
+    startCol
+  );
   let anchorsCleared = 0;
 
   clearedRows.forEach((r) => {
@@ -583,7 +629,11 @@ export function simulatePlacementAndClear(
   return { nextGrid, clearedRows, clearedCols, anchorsCleared };
 }
 
-function instantiatePiece(template: CargoPieceTemplate, grid: GridCell[][], isRescue: boolean = false): CargoPiece {
+export function instantiatePiece(
+  template: CargoPieceTemplate,
+  grid: GridCell[][],
+  isRescue: boolean = false
+): CargoPiece {
   return {
     ...template,
     id: `${template.templateId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -592,10 +642,6 @@ function instantiatePiece(template: CargoPieceTemplate, grid: GridCell[][], isRe
   };
 }
 
-/**
- * Finds the best piece template that immediately completes at least 1 row or column
- * on the current grid (used during Post-Ad Euphoria and Rescue Swaps).
- */
 export function findBestLineClearingTemplate(grid: GridCell[][]): CargoPieceTemplate {
   const scored: Array<{ template: CargoPieceTemplate; score: number }> = [];
 
@@ -611,14 +657,13 @@ export function findBestLineClearingTemplate(grid: GridCell[][]): CargoPieceTemp
     }
 
     const cellCount = countPieceCells(template.matrix);
-    // Prefer pieces that clear lines, with randomized variety when no immediate line clear exists
     const varietyJitter = Math.random() * 24;
-    const score = maxLines * 100 + Math.min(placements.length, 10) * 1.5 + cellCount * 2 + varietyJitter;
+    const score =
+      maxLines * 100 + Math.min(placements.length, 10) * 1.5 + cellCount * 2 + varietyJitter;
     scored.push({ template, score });
   }
 
   if (scored.length === 0) {
-    // Fallback to 1x1 Anchor Cube which fits any single empty cell
     return CARGO_TEMPLATES[0];
   }
 
@@ -627,21 +672,103 @@ export function findBestLineClearingTemplate(grid: GridCell[][]): CargoPieceTemp
 }
 
 /**
- * ADAPTIVE NEAR-MISS PIECE DIRECTOR
- * Manufactures the psychological "So Close!" loop:
- * - FLOW_BUILDUP: Deals highly synergistic pieces with clear line-completion paths.
- * - NEAR_MISS_SQUEEZE: When quota is at 78%-98% or board occupancy >= 54%, deals
- *   2 pieces that advance the player to 94%-98% (or create a 7/8 row/col), paired
- *   with a 3rd heavy piece that is 1-2 cells too large for the remaining cavities.
- * - POST_AD_EUPHORIA: After watching an ad, deals precision line-clearing pieces
- *   for 2 trays so the player experiences an immediate multi-line cascade.
+ * Samples a weight class ('LIGHT' | 'MEDIUM' | 'HEAVY') using LevelDifficultyConfig.pieceWeightDistribution.
+ */
+function sampleWeightedPiecePool(
+  grid: GridCell[][],
+  weights: { light: number; medium: number; heavy: number },
+  requireFit: boolean = true
+): CargoPieceTemplate {
+  const roll = Math.random();
+  let targetClass: 'LIGHT' | 'MEDIUM' | 'HEAVY' = 'LIGHT';
+  if (roll < weights.light) {
+    targetClass = 'LIGHT';
+  } else if (roll < weights.light + weights.medium) {
+    targetClass = 'MEDIUM';
+  } else {
+    targetClass = 'HEAVY';
+  }
+
+  const classPool = CARGO_TEMPLATES.filter(
+    (t) =>
+      t.weightClass === targetClass &&
+      (!requireFit || canPieceFitAnywhere(grid, t.matrix))
+  );
+
+  if (classPool.length > 0) {
+    return classPool[Math.floor(Math.random() * classPool.length)];
+  }
+
+  const anyFitPool = CARGO_TEMPLATES.filter(
+    (t) => !requireFit || canPieceFitAnywhere(grid, t.matrix)
+  );
+  if (anyFitPool.length > 0) {
+    return anyFitPool[Math.floor(Math.random() * anyFitPool.length)];
+  }
+
+  return CARGO_TEMPLATES[0];
+}
+
+/**
+ * Selects a Near-Miss blocker piece whose cell count or bounding box exceeds the open cavity
+ * by approximately `nearMissGapSize` (1–3 sockets short).
+ */
+function selectPieceWithTargetGap(
+  simGrid: GridCell[][],
+  targetGapSize: number
+): CargoPieceTemplate {
+  const unplayable = CARGO_TEMPLATES.filter(
+    (t) => !canPieceFitAnywhere(simGrid, t.matrix)
+  );
+
+  if (unplayable.length === 0) {
+    const heavies = CARGO_TEMPLATES.filter((t) => t.weightClass === 'HEAVY');
+    return heavies[Math.floor(Math.random() * heavies.length)];
+  }
+
+  // Score each unplayable template by how close it comes to fitting (minimum overlapping occupied cells)
+  const scored: Array<{ template: CargoPieceTemplate; minOverlap: number }> = [];
+
+  for (const template of unplayable) {
+    const pRows = template.matrix.length;
+    const pCols = template.matrix[0].length;
+    let minOverlap = 99;
+
+    for (let r = 0; r <= GRID_SIZE - pRows; r++) {
+      for (let c = 0; c <= GRID_SIZE - pCols; c++) {
+        let overlap = 0;
+        for (let pr = 0; pr < pRows; pr++) {
+          for (let pc = 0; pc < pCols; pc++) {
+            if (template.matrix[pr][pc] === 1 && simGrid[r + pr][c + pc].occupied) {
+              overlap++;
+            }
+          }
+        }
+        if (overlap > 0 && overlap < minOverlap) {
+          minOverlap = overlap;
+        }
+      }
+    }
+    scored.push({ template, minOverlap });
+  }
+
+  scored.sort(
+    (a, b) =>
+      Math.abs(a.minOverlap - targetGapSize) - Math.abs(b.minOverlap - targetGapSize)
+  );
+  return scored[0].template;
+}
+
+/**
+ * ADAPTIVE NEAR-MISS PIECE DIRECTOR (Consumes Remote-Tunable LevelDifficultyConfig)
  */
 export function generateTrayWithDirector(
   grid: GridCell[][],
   mode: DirectorMode,
   quotaPercent: number,
   traysDealt: number,
-  euphoriaTraysRemaining: number
+  euphoriaTraysRemaining: number,
+  difficultyConfig: LevelDifficultyConfig = DEFAULT_DIFFICULTY_CURVE[0]
 ): {
   pieces: CargoPiece[];
   phase: DirectorPhase;
@@ -649,6 +776,7 @@ export function generateTrayWithDirector(
   manufacturedNearMiss: boolean;
 } {
   const density = getBoardDensityPercent(grid);
+  const squeezeOccupancyPct = Math.round(difficultyConfig.squeezeThreshold * 100);
 
   // 1. PURE RANDOM MODE
   if (mode === 'PURE_RANDOM') {
@@ -659,7 +787,7 @@ export function generateTrayWithDirector(
     return {
       pieces: randomTemplates.map((t) => instantiatePiece(t, grid)),
       phase: 'FLOW_BUILDUP',
-      decisionLog: `Pure RNG Mode: Dealt 3 uniform random cargo modules (Board Density ${density}%).`,
+      decisionLog: `Pure RNG Mode (Density ${density}%).`,
       manufacturedNearMiss: false,
     };
   }
@@ -675,106 +803,96 @@ export function generateTrayWithDirector(
       const placements = getAllValidPlacements(simGrid, best.matrix);
       if (placements.length > 0) {
         placements.sort((a, b) => b.linesCleared - a.linesCleared);
-        simGrid = simulatePlacementAndClear(simGrid, best, placements[0].row, placements[0].col).nextGrid;
+        simGrid = simulatePlacementAndClear(
+          simGrid,
+          best,
+          placements[0].row,
+          placements[0].col
+        ).nextGrid;
       }
     }
 
     return {
       pieces: chosen.map((t) => instantiatePiece(t, grid)),
       phase: euphoriaTraysRemaining > 0 ? 'POST_AD_EUPHORIA' : 'FLOW_BUILDUP',
-      decisionLog:
-        euphoriaTraysRemaining > 0
-          ? `Post-Ad Euphoria (${euphoriaTraysRemaining} tray left): Dealt 3 precision-fitted line-clearing modules to reward ad completion.`
-          : `Generous Flow Mode: Simulated 3-step lookahead to guarantee multi-line clears.`,
+      decisionLog: `Post-Ad Euphoria (${euphoriaTraysRemaining} trays remaining).`,
       manufacturedNearMiss: false,
     };
   }
 
-  // 3. ADAPTIVE NEAR-MISS MODE
+  // 3. ADAPTIVE NEAR-MISS SQUEEZE PHASE (Driven by difficultyConfig.squeezeThreshold & nearMissGapSize)
   const shouldTriggerSqueeze =
-    (quotaPercent >= 75 && quotaPercent < 100) ||
-    density >= 52 ||
-    (traysDealt > 0 && traysDealt % 4 === 0 && density >= 38);
+    density >= squeezeOccupancyPct ||
+    (quotaPercent >= 78 && quotaPercent < 100 && density >= squeezeOccupancyPct * 0.65);
 
   if (shouldTriggerSqueeze) {
-    // Pick Piece 1: A piece that fits now and sets up or clears a line
     const piece1 = findBestLineClearingTemplate(grid);
     let simGrid = cloneGrid(grid);
     const p1Placements = getAllValidPlacements(simGrid, piece1.matrix);
     if (p1Placements.length > 0) {
       p1Placements.sort((a, b) => b.linesCleared - a.linesCleared);
-      simGrid = simulatePlacementAndClear(simGrid, piece1, p1Placements[0].row, p1Placements[0].col).nextGrid;
+      simGrid = simulatePlacementAndClear(
+        simGrid,
+        piece1,
+        p1Placements[0].row,
+        p1Placements[0].col
+      ).nextGrid;
     }
 
-    // Pick Piece 2: A medium piece that fits on simGrid and raises tension (leaving a 7/8 row/col)
-    const fittingMediums = CARGO_TEMPLATES.filter(
-      (t) => t.weightClass !== 'LIGHT' && canPieceFitAnywhere(simGrid, t.matrix)
+    const piece2 = sampleWeightedPiecePool(
+      simGrid,
+      difficultyConfig.pieceWeightDistribution,
+      true
     );
-    const piece2 =
-      fittingMediums.length > 0
-        ? fittingMediums[Math.floor(Math.random() * fittingMediums.length)]
-        : findBestLineClearingTemplate(simGrid);
-
     const p2Placements = getAllValidPlacements(simGrid, piece2.matrix);
     if (p2Placements.length > 0) {
-      simGrid = simulatePlacementAndClear(simGrid, piece2, p2Placements[0].row, p2Placements[0].col).nextGrid;
+      simGrid = simulatePlacementAndClear(
+        simGrid,
+        piece2,
+        p2Placements[0].row,
+        p2Placements[0].col
+      ).nextGrid;
     }
 
-    // Pick Piece 3: Look for a HEAVY module that is JUST 1-2 cells too big for simGrid (or tight squeeze)
-    const heavyCandidates = CARGO_TEMPLATES.filter((t) => t.weightClass === 'HEAVY');
-    const unplayableHeavy = heavyCandidates.filter((t) => !canPieceFitAnywhere(simGrid, t.matrix));
-
-    const piece3 =
-      unplayableHeavy.length > 0
-        ? unplayableHeavy[Math.floor(Math.random() * unplayableHeavy.length)]
-        : heavyCandidates[Math.floor(Math.random() * heavyCandidates.length)];
+    const piece3 = selectPieceWithTargetGap(simGrid, difficultyConfig.nearMissGapSize);
 
     const pieces = [piece1, piece2, piece3].map((t) => instantiatePiece(t, grid));
     return {
       pieces,
       phase: 'NEAR_MISS_SQUEEZE',
-      decisionLog: `Near-Miss Squeeze Triggered (Quota ${Math.round(quotaPercent)}%, Density ${density}%): Dealt [${piece1.code}, ${piece2.code}] to advance quota + [${piece3.name}] to induce a 1-cavity cliffhanger.`,
+      decisionLog: `Near-Miss Squeeze (Threshold ${squeezeOccupancyPct}%, Gap ${difficultyConfig.nearMissGapSize}).`,
       manufacturedNearMiss: true,
     };
   }
 
-  // 4. STANDARD FLOW BUILDUP (Balanced playable triplet with shuffled slot order)
-  const lightPool = CARGO_TEMPLATES.filter((t) => t.weightClass === 'LIGHT' && canPieceFitAnywhere(grid, t.matrix));
-  const medPool = CARGO_TEMPLATES.filter((t) => t.weightClass === 'MEDIUM' && canPieceFitAnywhere(grid, t.matrix));
-  const heavyPool = CARGO_TEMPLATES.filter((t) => t.weightClass === 'HEAVY' && canPieceFitAnywhere(grid, t.matrix));
-
+  // 4. STANDARD FLOW BUILDUP (Weighted by difficultyConfig.pieceWeightDistribution)
   const p1 = findBestLineClearingTemplate(grid);
-  const p2 =
-    medPool.length > 0
-      ? medPool[Math.floor(Math.random() * medPool.length)]
-      : lightPool[Math.floor(Math.random() * Math.max(1, lightPool.length))] || CARGO_TEMPLATES[0];
-  const p3 =
-    heavyPool.length > 0 && density < 42 && Math.random() < 0.55
-      ? heavyPool[Math.floor(Math.random() * heavyPool.length)]
-      : lightPool.length > 0 && Math.random() < 0.5
-      ? lightPool[Math.floor(Math.random() * lightPool.length)]
-      : medPool[Math.floor(Math.random() * Math.max(1, medPool.length))] || CARGO_TEMPLATES[1];
+  const p2 = sampleWeightedPiecePool(
+    grid,
+    difficultyConfig.pieceWeightDistribution,
+    true
+  );
+  const p3 = sampleWeightedPiecePool(
+    grid,
+    difficultyConfig.pieceWeightDistribution,
+    true
+  );
 
   const trio = [p1, p2, p3].sort(() => Math.random() - 0.5);
 
   return {
     pieces: trio.map((t) => instantiatePiece(t, grid)),
     phase: 'FLOW_BUILDUP',
-    decisionLog: `Flow Buildup Phase (Density ${density}%): Dealt balanced playable trio [${trio[0].code}, ${trio[1].code}, ${trio[2].code}] to build combo momentum.`,
+    decisionLog: `Flow Buildup (Weights L:${difficultyConfig.pieceWeightDistribution.light} M:${difficultyConfig.pieceWeightDistribution.medium} H:${difficultyConfig.pieceWeightDistribution.heavy}).`,
     manufacturedNearMiss: false,
   };
 }
 
-/**
- * Inspects a gridlocked board to quantify the "Near Miss" and identify:
- * - Which rows/cols are 6/8 or 7/8 full (so we can highlight them in pulsing gold!)
- * - Which exact 1-2 empty cells would trigger a cascade clear
- * - Which custom-fitted Rescue Piece will immediately unlock the waiting combo
- */
 export function analyzeNearMissState(
   grid: GridCell[][],
   remainingPieces: CargoPiece[],
-  rawQuotaPercent: number
+  rawQuotaPercent: number,
+  configuredGapSize: number = 1
 ): NearMissAnalysis {
   const nearCompleteRows: number[] = [];
   const nearCompleteCols: number[] = [];
@@ -782,7 +900,7 @@ export function analyzeNearMissState(
 
   for (let r = 0; r < GRID_SIZE; r++) {
     const occupiedCount = grid[r].filter((c) => c.occupied).length;
-    if (occupiedCount >= 6 && occupiedCount < GRID_SIZE) {
+    if (occupiedCount >= 8 - Math.max(2, configuredGapSize) && occupiedCount < GRID_SIZE) {
       nearCompleteRows.push(r);
       grid[r].forEach((cell) => {
         if (!cell.occupied) {
@@ -799,7 +917,7 @@ export function analyzeNearMissState(
       if (grid[r][c].occupied) occupiedCount++;
       else emptyInCol.push({ row: r, col: c });
     }
-    if (occupiedCount >= 6 && occupiedCount < GRID_SIZE) {
+    if (occupiedCount >= 8 - Math.max(2, configuredGapSize) && occupiedCount < GRID_SIZE) {
       nearCompleteCols.push(c);
       emptyInCol.forEach((coord) => {
         if (!missingCells.some((m) => m.row === coord.row && m.col === coord.col)) {
@@ -809,12 +927,15 @@ export function analyzeNearMissState(
     }
   }
 
-  const blockedPiece = remainingPieces[0] || instantiatePiece(CARGO_TEMPLATES[CARGO_TEMPLATES.length - 1], grid);
-  const potentialComboLines = Math.max(1, nearCompleteRows.length + nearCompleteCols.length);
+  const blockedPiece =
+    remainingPieces[0] ||
+    instantiatePiece(CARGO_TEMPLATES[CARGO_TEMPLATES.length - 1], grid);
+  const potentialComboLines = Math.max(
+    1,
+    nearCompleteRows.length + nearCompleteCols.length
+  );
   const potentialBonusPoints = potentialComboLines * 450 + 300;
 
-  // Frame the completion percentage inside the high-converting 94.2% - 98.4% psychological window
-  // if the player made real progress or has 7/8 lines waiting
   const displayPercent =
     rawQuotaPercent >= 85
       ? Math.min(98.6, Math.max(94.2, Number(rawQuotaPercent.toFixed(1))))
@@ -826,15 +947,20 @@ export function analyzeNearMissState(
 
   const pRows = blockedPiece.matrix.length;
   const pCols = blockedPiece.matrix[0].length;
-  const cavityDiagnosis = `Dock holds ${blockedPiece.name} (${pRows}×${pCols}), missing clearance by just 1–2 deck sockets while ${potentialComboLines} freight ${
+  const effectiveGap = Math.max(1, Math.min(3, missingCells.length || configuredGapSize));
+  const cavityDiagnosis = `Dock holds ${blockedPiece.name} (${pRows}×${pCols}), missing clearance by ${effectiveGap} socket${
+    effectiveGap > 1 ? 's' : ''
+  } while ${potentialComboLines} freight ${
     potentialComboLines === 1 ? 'line is' : 'lines are'
-  } at 88%–94% lock capacity.`;
+  } ready to clear.`;
 
   return {
     isNearMiss: true,
     completionPercent: displayPercent,
-    headline: `SO CLOSE! ${displayPercent}% SYNCHRONIZED`,
-    subheadline: `Only ${Math.max(1, Math.min(2, missingCells.length))} socket away from hoisting a ${potentialComboLines}-Line Mega Clear (+${potentialBonusPoints.toLocaleString()} PTS)!`,
+    headline: `SO CLOSE! ${displayPercent}%`,
+    subheadline: `Only ${effectiveGap} socket${
+      effectiveGap > 1 ? 's' : ''
+    } away from a ${potentialComboLines}-Line Clear (+${potentialBonusPoints.toLocaleString()} PTS)!`,
     nearCompleteRows,
     nearCompleteCols,
     missingCells: missingCells.slice(0, 6),
@@ -843,101 +969,6 @@ export function analyzeNearMissState(
     potentialComboLines,
     potentialBonusPoints,
     recommendedRescuePiece: bestRescueTemplate,
-  };
-}
-
-/**
- * Creates an instant, authentic "96.8% Complete — 1 Piece Away from a 3-Line Mega Clear"
- * board state so the user can test and experience the Near-Miss Cliffhanger & Reward Ad loop on demand.
- */
-export function createDemoNearMissScenario(): {
-  grid: GridCell[][];
-  dockPieces: CargoPiece[];
-  linesClearedSoFar: number;
-  scoreSoFar: number;
-} {
-  const grid = createEmptyGrid();
-
-  // Fill Rows 2, 3, and Col 4 to 7/8 capacity so a single 1x2 or 2x1 piece at (2,4)-(3,4) clears 3 lines at once!
-  const targetRows = [2, 3];
-  targetRows.forEach((r) => {
-    for (let c = 0; c < GRID_SIZE; c++) {
-      if (c !== 4) {
-        grid[r][c] = {
-          row: r,
-          col: c,
-          occupied: true,
-          colorId: r === 2 ? 'CYAN' : 'AMBER',
-          ribStyle: r === 2 ? 'CORRUGATED' : 'TANK',
-          isAnchorCrate: c === 3 || c === 5,
-        };
-      }
-    }
-  });
-
-  // Fill Column 4 except rows 2 and 3
-  for (let r = 0; r < GRID_SIZE; r++) {
-    if (r !== 2 && r !== 3) {
-      grid[r][4] = {
-        row: r,
-        col: 4,
-        occupied: true,
-        colorId: 'EMERALD',
-        ribStyle: 'BATTERY',
-        isAnchorCrate: r === 1 || r === 6,
-      };
-    }
-  }
-
-  // Add surrounding cargo containers so a 3x3 Titan Block cannot fit anywhere on the board,
-  // while leaving the (2,4) & (3,4) 2x1 slot glowing right in the center!
-  const extraOccupied: Array<[number, number, 'RUST' | 'VIOLET' | 'CYAN']> = [
-    [0, 0, 'RUST'],
-    [0, 1, 'RUST'],
-    [0, 6, 'VIOLET'],
-    [0, 7, 'VIOLET'],
-    [1, 1, 'CYAN'],
-    [1, 2, 'CYAN'],
-    [1, 6, 'VIOLET'],
-    [4, 1, 'RUST'],
-    [4, 2, 'RUST'],
-    [4, 6, 'CYAN'],
-    [5, 0, 'VIOLET'],
-    [5, 2, 'VIOLET'],
-    [5, 5, 'RUST'],
-    [5, 7, 'RUST'],
-    [6, 1, 'CYAN'],
-    [6, 3, 'CYAN'],
-    [6, 6, 'VIOLET'],
-    [7, 0, 'RUST'],
-    [7, 2, 'RUST'],
-    [7, 5, 'CYAN'],
-    [7, 7, 'CYAN'],
-  ];
-
-  extraOccupied.forEach(([r, c, colorId]) => {
-    grid[r][c] = {
-      row: r,
-      col: c,
-      occupied: true,
-      colorId,
-      ribStyle: 'CORRUGATED',
-      isAnchorCrate: false,
-    };
-  });
-
-  // Put the 3x3 Titan Freight Block in the dock (which cannot fit anywhere because all cavities are < 3x3)
-  const titanTemplate = CARGO_TEMPLATES.find((t) => t.templateId === 'TITAN_3X3') || CARGO_TEMPLATES[CARGO_TEMPLATES.length - 1];
-  const blockedPiece: CargoPiece = {
-    ...titanTemplate,
-    id: `near_miss_demo_${Date.now()}`,
-    canFitOnBoard: false,
-  };
-
-  return {
-    grid,
-    dockPieces: [blockedPiece],
-    linesClearedSoFar: 7, // 7/8 lines on Level 1 (96.8% synchronized!)
-    scoreSoFar: 1740,
+    gapSize: effectiveGap,
   };
 }

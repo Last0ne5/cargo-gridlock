@@ -4,10 +4,11 @@ export type GameState =
   | 'PAUSED'
   | 'NEAR_MISS_REVIVAL'
   | 'REWARD_AD_PLAYER'
+  | 'INTERSTITIAL_AD_PLAYER'
   | 'ROUND_SUMMARY'
   | 'GAME_OVER';
 
-export type GameMode = 'MANIFEST_CAMPAIGN' | 'ENDLESS_SURGE';
+export type GameMode = 'MANIFEST_CAMPAIGN' | 'ENDLESS_SURGE' | 'DAILY_CHALLENGE';
 
 export type DirectorMode = 'ADAPTIVE_NEAR_MISS' | 'GENEROUS_FLOW' | 'PURE_RANDOM';
 
@@ -17,13 +18,15 @@ export type CargoColorId = 'CYAN' | 'AMBER' | 'RUST' | 'EMERALD' | 'VIOLET' | 'T
 
 export type RibStyle = 'CORRUGATED' | 'TANK' | 'BATTERY' | 'HAZARD' | 'TITANIUM';
 
+export type ContainerSkinId = 'STANDARD_FLEET' | 'RUST_BUCKET' | 'ARCTIC_FREEZE' | 'GOLD_MANIFEST';
+
 export interface GridCell {
   row: number;
   col: number;
   occupied: boolean;
   colorId: CargoColorId | null;
   ribStyle: RibStyle | null;
-  isAnchorCrate?: boolean; // High-value pre-bolted manifest target crate
+  isAnchorCrate?: boolean;
   justSnapped?: boolean;
   isClearing?: boolean;
 }
@@ -32,7 +35,7 @@ export interface CargoPieceTemplate {
   templateId: string;
   name: string;
   code: string;
-  matrix: number[][]; // 1 for occupied cell, 0 for empty
+  matrix: number[][];
   colorId: CargoColorId;
   ribStyle: RibStyle;
   weightClass: 'LIGHT' | 'MEDIUM' | 'HEAVY';
@@ -56,17 +59,18 @@ export interface ManifestLevel {
 
 export interface NearMissAnalysis {
   isNearMiss: boolean;
-  completionPercent: number; // e.g., 96.4%
+  completionPercent: number;
   headline: string;
   subheadline: string;
-  nearCompleteRows: number[]; // Rows with 6 or 7 occupied cells
-  nearCompleteCols: number[]; // Cols with 6 or 7 occupied cells
-  missingCells: Array<{ row: number; col: number }>; // The exact 1-2 cells needed to complete a row/col
+  nearCompleteRows: number[];
+  nearCompleteCols: number[];
+  missingCells: Array<{ row: number; col: number }>;
   blockedPieceName: string;
   cavityDiagnosis: string;
   potentialComboLines: number;
   potentialBonusPoints: number;
   recommendedRescuePiece: CargoPieceTemplate;
+  gapSize: number;
 }
 
 export interface DirectorTelemetry {
@@ -82,7 +86,11 @@ export interface DirectorTelemetry {
   lastDecisionLog: string;
 }
 
-export type AdRewardType = 'PRECISION_FIT_SWAP' | 'CRANE_3X3_AIRLIFT' | 'BONUS_ROTATE_PACK';
+export type AdRewardType =
+  | 'PRECISION_FIT_SWAP'
+  | 'CRANE_3X3_AIRLIFT'
+  | 'BONUS_ROTATE_PACK'
+  | 'FREE_10_CREDITS';
 
 export interface FloatingCallout {
   id: string;

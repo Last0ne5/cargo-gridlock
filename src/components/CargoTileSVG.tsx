@@ -1,9 +1,10 @@
 import React from 'react';
-import { CargoColorId, RibStyle } from '../types/game';
+import { CargoColorId, ContainerSkinId, RibStyle } from '../types/game';
 
 interface CargoTileSVGProps {
   colorId: CargoColorId;
   ribStyle: RibStyle;
+  skinId?: ContainerSkinId;
   isAnchorCrate?: boolean;
   isTelegraphClear?: boolean;
   isGhostPreview?: boolean;
@@ -11,17 +12,16 @@ interface CargoTileSVGProps {
   sizeClass?: string;
 }
 
-const COLOR_MAP: Record<
-  CargoColorId,
-  {
-    base: string;
-    border: string;
-    ribDark: string;
-    ribLight: string;
-    cornerMetal: string;
-    glow: string;
-  }
-> = {
+type TilePalette = {
+  base: string;
+  border: string;
+  ribDark: string;
+  ribLight: string;
+  cornerMetal: string;
+  glow: string;
+};
+
+const COLOR_MAP: Record<CargoColorId, TilePalette> = {
   CYAN: {
     base: '#0284C7',
     border: '#38BDF8',
@@ -72,16 +72,51 @@ const COLOR_MAP: Record<
   },
 };
 
+function resolvePalette(colorId: CargoColorId, skinId: ContainerSkinId): TilePalette {
+  if (skinId === 'GOLD_MANIFEST') {
+    return {
+      base: '#D97706',
+      border: '#FDE047',
+      ribDark: '#92400E',
+      ribLight: '#FEF08A',
+      cornerMetal: '#FEF9C3',
+      glow: 'rgba(250, 204, 21, 0.6)',
+    };
+  }
+  if (skinId === 'ARCTIC_FREEZE') {
+    return {
+      base: '#0369A1',
+      border: '#67E8F9',
+      ribDark: '#0C4A6E',
+      ribLight: '#CFFAFE',
+      cornerMetal: '#ECFEFF',
+      glow: 'rgba(103, 232, 249, 0.55)',
+    };
+  }
+  if (skinId === 'RUST_BUCKET') {
+    return {
+      base: '#9A3412',
+      border: '#FB923C',
+      ribDark: '#7C2D12',
+      ribLight: '#FDBA74',
+      cornerMetal: '#D6D3D1',
+      glow: 'rgba(251, 146, 60, 0.45)',
+    };
+  }
+  return COLOR_MAP[colorId] || COLOR_MAP.CYAN;
+}
+
 export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
   colorId,
   ribStyle,
+  skinId = 'STANDARD_FLEET',
   isAnchorCrate = false,
   isTelegraphClear = false,
   isGhostPreview = false,
   isNearMissHighlight = false,
   sizeClass = 'w-full h-full',
 }) => {
-  const palette = COLOR_MAP[colorId] || COLOR_MAP.CYAN;
+  const palette = resolvePalette(colorId, skinId);
 
   return (
     <div
@@ -212,16 +247,12 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
 
         {/* 4 Brushed Steel ISO Corner Castings (Twist-Lock Sockets) */}
         <g fill={palette.cornerMetal}>
-          {/* Top-Left Twist-Lock */}
           <rect x="2" y="2" width="7" height="7" rx="1.5" />
           <circle cx="5.5" cy="5.5" r="1.6" fill="#0F172A" />
-          {/* Top-Right Twist-Lock */}
           <rect x="39" y="2" width="7" height="7" rx="1.5" />
           <circle cx="42.5" cy="5.5" r="1.6" fill="#0F172A" />
-          {/* Bottom-Left Twist-Lock */}
           <rect x="2" y="39" width="7" height="7" rx="1.5" />
           <circle cx="5.5" cy="42.5" r="1.6" fill="#0F172A" />
-          {/* Bottom-Right Twist-Lock */}
           <rect x="39" y="39" width="7" height="7" rx="1.5" />
           <circle cx="42.5" cy="42.5" r="1.6" fill="#0F172A" />
         </g>
