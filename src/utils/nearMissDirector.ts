@@ -310,18 +310,87 @@ export function createGridForLevel(level: ManifestLevel | null): GridCell[][] {
   const grid = createEmptyGrid();
   if (!level) return grid;
 
-  level.preboltedPattern.forEach((cell) => {
-    if (cell.row >= 0 && cell.row < GRID_SIZE && cell.col >= 0 && cell.col < GRID_SIZE) {
-      grid[cell.row][cell.col] = {
-        row: cell.row,
-        col: cell.col,
-        occupied: true,
-        colorId: cell.colorId,
-        ribStyle: 'HAZARD',
-        isAnchorCrate: Boolean(cell.isAnchor),
-      };
+  const colors: Array<'CYAN' | 'AMBER' | 'RUST' | 'EMERALD' | 'VIOLET' | 'TITANIUM'> = [
+    'CYAN',
+    'AMBER',
+    'RUST',
+    'EMERALD',
+    'VIOLET',
+    'TITANIUM',
+  ];
+  const ribs: Array<'CORRUGATED' | 'TANK' | 'BATTERY' | 'HAZARD' | 'TITANIUM'> = [
+    'CORRUGATED',
+    'TANK',
+    'BATTERY',
+    'HAZARD',
+    'TITANIUM',
+  ];
+
+  const targetCount = Math.max(4, Math.min(12, level.anchorCratesCount));
+  let placed = 0;
+
+  // 50% chance to stamp 1-2 random polyomino shapes at random positions,
+  // 50% chance to scatter random mini-clusters across the 8x8 deck
+  const useShapeStamp = Math.random() < 0.55;
+
+  if (useShapeStamp) {
+    const stampCandidates = CARGO_TEMPLATES.filter((t) => t.weightClass !== 'HEAVY');
+    let attempts = 0;
+    while (placed < targetCount && attempts < 25) {
+      attempts++;
+      const template = stampCandidates[Math.floor(Math.random() * stampCandidates.length)];
+      const maxR = GRID_SIZE - template.matrix.length;
+      const maxC = GRID_SIZE - template.matrix[0].length;
+      const startR = Math.floor(Math.random() * (maxR + 1));
+      const startC = Math.floor(Math.random() * (maxC + 1));
+
+      if (canPlacePieceAt(grid, template.matrix, startR, startC)) {
+        const randColor = colors[Math.floor(Math.random() * colors.length)];
+        const randRib = ribs[Math.floor(Math.random() * ribs.length)];
+        for (let r = 0; r < template.matrix.length; r++) {
+          for (let c = 0; c < template.matrix[0].length; c++) {
+            if (template.matrix[r][c] === 1 && placed < targetCount + 2) {
+              grid[startR + r][startC + c] = {
+                row: startR + r,
+                col: startC + c,
+                occupied: true,
+                colorId: randColor,
+                ribStyle: randRib,
+                isAnchorCrate: true,
+              };
+              placed++;
+            }
+          }
+        }
+      }
     }
-  });
+  }
+
+  // Fill any remaining count with randomized scattered blocks (avoiding over-filling any single row/col)
+  let safety = 0;
+  while (placed < targetCount && safety < 100) {
+    safety++;
+    const r = Math.floor(Math.random() * GRID_SIZE);
+    const c = Math.floor(Math.random() * GRID_SIZE);
+    if (grid[r][c].occupied) continue;
+
+    const rowOcc = grid[r].filter((cell) => cell.occupied).length;
+    if (rowOcc >= 4) continue;
+
+    const randColor = colors[Math.floor(Math.random() * colors.length)];
+    const randRib = ribs[Math.floor(Math.random() * ribs.length)];
+
+    grid[r][c] = {
+      row: r,
+      col: c,
+      occupied: true,
+      colorId: randColor,
+      ribStyle: randRib,
+      isAnchorCrate: true,
+    };
+    placed++;
+  }
+
   return grid;
 }
 
@@ -542,8 +611,9 @@ export function findBestLineClearingTemplate(grid: GridCell[][]): CargoPieceTemp
     }
 
     const cellCount = countPieceCells(template.matrix);
-    // Prefer pieces that clear lines, with secondary preference for clean fit
-    const score = maxLines * 100 + Math.min(placements.length, 12) * 2 + cellCount * 3;
+    // Prefer pieces that clear lines, with randomized variety when no immediate line clear exists
+    const varietyJitter = Math.random() * 24;
+    const score = maxLines * 100 + Math.min(placements.length, 10) * 1.5 + cellCount * 2 + varietyJitter;
     scored.push({ template, score });
   }
 
@@ -657,7 +727,7 @@ export function generateTrayWithDirector(
     const piece3 =
       unplayableHeavy.length > 0
         ? unplayableHeavy[Math.floor(Math.random() * unplayableHeavy.length)]
-        : heavyCandidates[heavyCandidates.length - 1]; // 3x3 Titan Block
+        : heavyCandidates[Math.floor(Math.random() * heavyCandidates.length)];
 
     const pieces = [piece1, piece2, piece3].map((t) => instantiatePiece(t, grid));
     return {
@@ -668,7 +738,7 @@ export function generateTrayWithDirector(
     };
   }
 
-  // 4. STANDARD FLOW BUILDUP (Balanced playable triplet)
+  // 4. STANDARD FLOW BUILDUP (Balanced playable triplet with shuffled slot order)
   const lightPool = CARGO_TEMPLATES.filter((t) => t.weightClass === 'LIGHT' && canPieceFitAnywhere(grid, t.matrix));
   const medPool = CARGO_TEMPLATES.filter((t) => t.weightClass === 'MEDIUM' && canPieceFitAnywhere(grid, t.matrix));
   const heavyPool = CARGO_TEMPLATES.filter((t) => t.weightClass === 'HEAVY' && canPieceFitAnywhere(grid, t.matrix));
@@ -677,16 +747,20 @@ export function generateTrayWithDirector(
   const p2 =
     medPool.length > 0
       ? medPool[Math.floor(Math.random() * medPool.length)]
-      : lightPool[0] || CARGO_TEMPLATES[0];
+      : lightPool[Math.floor(Math.random() * Math.max(1, lightPool.length))] || CARGO_TEMPLATES[0];
   const p3 =
-    heavyPool.length > 0 && density < 42
+    heavyPool.length > 0 && density < 42 && Math.random() < 0.55
       ? heavyPool[Math.floor(Math.random() * heavyPool.length)]
+      : lightPool.length > 0 && Math.random() < 0.5
+      ? lightPool[Math.floor(Math.random() * lightPool.length)]
       : medPool[Math.floor(Math.random() * Math.max(1, medPool.length))] || CARGO_TEMPLATES[1];
 
+  const trio = [p1, p2, p3].sort(() => Math.random() - 0.5);
+
   return {
-    pieces: [p1, p2, p3].map((t) => instantiatePiece(t, grid)),
+    pieces: trio.map((t) => instantiatePiece(t, grid)),
     phase: 'FLOW_BUILDUP',
-    decisionLog: `Flow Buildup Phase (Density ${density}%): Dealt balanced playable trio [${p1.code}, ${p2.code}, ${p3.code}] to build combo momentum.`,
+    decisionLog: `Flow Buildup Phase (Density ${density}%): Dealt balanced playable trio [${trio[0].code}, ${trio[1].code}, ${trio[2].code}] to build combo momentum.`,
     manufacturedNearMiss: false,
   };
 }
