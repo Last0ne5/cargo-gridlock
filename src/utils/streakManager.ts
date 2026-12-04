@@ -1,4 +1,4 @@
-// Part 2A — Daily Login Streak System
+// Section 9 & 17 — Voyage Streak System (Consecutive Voyages)
 import { ContainerSkinId } from '../types/game';
 import { trackEvent } from './analytics';
 
@@ -29,19 +29,19 @@ export const STREAK_REWARD_TABLE: StreakRewardSpec[] = [
     streakDay: 7,
     credits: 75,
     bonusLabel: 'Unlock "Rust Bucket" container skin',
-    unlockedSkin: 'RUST_BUCKET',
+    unlockedSkin: 'skin_rust',
   },
   {
     streakDay: 14,
     credits: 150,
-    bonusLabel: 'Unlock "Arctic Freeze" deck theme',
-    unlockedSkin: 'ARCTIC_FREEZE',
+    bonusLabel: 'Unlock "Arctic Freight" container skin',
+    unlockedSkin: 'skin_arctic',
   },
   {
     streakDay: 30,
     credits: 300,
-    bonusLabel: 'Unlock "Gold Manifest" title badge',
-    unlockedSkin: 'GOLD_MANIFEST',
+    bonusLabel: 'Unlock "Gold Manifest" container skin & badge',
+    unlockedSkin: 'skin_gold',
     unlockedBadge: 'Gold Manifest',
   },
 ];
@@ -63,14 +63,12 @@ function getDaysBetweenDates(dateA: string, dateB: string): number {
 }
 
 export function getRewardForStreakDay(streakDay: number): StreakRewardSpec {
-  // Exact milestone match for 14 or 30
   if (streakDay === 30) {
     return STREAK_REWARD_TABLE.find((r) => r.streakDay === 30)!;
   }
   if (streakDay === 14) {
     return STREAK_REWARD_TABLE.find((r) => r.streakDay === 14)!;
   }
-  // Cycle 1–7 reward tiers for regular days
   const cycleDay = ((Math.max(1, streakDay) - 1) % 7) + 1;
   const match = STREAK_REWARD_TABLE.find((r) => r.streakDay === cycleDay);
   return match || STREAK_REWARD_TABLE[0];
@@ -96,11 +94,6 @@ export function getStreakState(): StreakState {
   }
 }
 
-/**
- * Evaluates today's login against `lastLoginDate`.
- * If it is a new day, updates `cargo_streak` and returns `isNewDayLogin: true`
- * along with the reward to show in `DailyStreakModal.tsx`.
- */
 export function checkAndAdvanceDailyStreak(): {
   isNewDayLogin: boolean;
   state: StreakState;

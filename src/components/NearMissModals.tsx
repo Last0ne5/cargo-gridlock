@@ -1,12 +1,14 @@
+// Section 7 — Port Overloaded (GameOver / NearMissModals.tsx) & Titan Electro-Clamp Port Sponsor
 import React, { useEffect, useState } from 'react';
-import { AdRewardType, NearMissAnalysis } from '../types/game';
+import { AdRewardType, GridCell, NearMissAnalysis } from '../types/game';
 import { CargoTileSVG } from './CargoTileSVG';
 import { soundEngine } from '../utils/audioHaptics';
 import { CREDIT_COSTS } from '../utils/creditManager';
-import { Coins, Play, Tv, Wrench, Zap } from 'lucide-react';
+import { AlertTriangle, Play, Tv, Zap } from 'lucide-react';
 
 interface NearMissRevivalModalProps {
   analysis: NearMissAnalysis;
+  grid: GridCell[][];
   creditBalance: number;
   onStartRewardAd: (rewardType: AdRewardType) => void;
   onSpendCreditsForRevival: (rewardType: 'PRECISION_FIT_SWAP' | 'CRANE_3X3_AIRLIFT') => void;
@@ -15,125 +17,124 @@ interface NearMissRevivalModalProps {
 
 export const NearMissRevivalModal: React.FC<NearMissRevivalModalProps> = ({
   analysis,
+  grid,
   creditBalance,
   onStartRewardAd,
   onSpendCreditsForRevival,
   onDeclineAndEndShift,
 }) => {
   const rescuePiece = analysis.recommendedRescuePiece;
-  const gapCount = analysis.gapSize || 1;
+  const missingSet = new Set(analysis.missingCells.map((c) => `${c.row},${c.col}`));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85">
-      <div className="w-full max-w-sm bg-[#141C2B] border border-amber-500/50 rounded-2xl shadow-2xl overflow-hidden text-center">
-        {/* Top Banner */}
-        <div className="px-5 py-3 bg-amber-500/15 border-b border-amber-500/30 flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Zap className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="font-display text-xs tracking-wider text-amber-300 font-semibold">
-              {gapCount} {gapCount === 1 ? 'SOCKET' : 'SOCKETS'} AWAY FROM A CLEAR!
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90">
+      <div className="w-full max-w-sm bg-[#141C2B] border-2 border-rose-500/70 rounded-2xl shadow-2xl overflow-hidden text-center">
+        {/* Header: Red Warning Light Flash Animation + PORT OVERLOADED */}
+        <div className="px-5 py-3.5 bg-rose-950/80 border-b border-rose-500/40 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-3 h-3 rounded-full bg-rose-500 animate-ping" />
+            <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+            <span className="font-display text-2xl tracking-wider text-white font-bold">
+              PORT OVERLOADED
             </span>
           </div>
-          <div className="px-2 py-0.5 rounded bg-slate-900/90 border border-amber-500/40 font-mono-tabular text-xs font-bold text-amber-300 flex items-center gap-1">
-            <Coins className="w-3 h-3 text-amber-400" />
-            <span>{creditBalance}</span>
+          <div className="px-2.5 py-0.5 rounded bg-slate-900/90 border border-amber-500/40 font-mono-tabular text-xs font-bold text-amber-300">
+            ⚓ {creditBalance} HC
           </div>
         </div>
 
-        <div className="p-6 space-y-5">
-          {/* Big Punchy Percentage */}
-          <div>
-            <h2 className="font-display text-4xl font-bold tracking-tight text-white">
-              SO CLOSE!{' '}
-              <span className="text-amber-400 font-mono-tabular">
-                {Math.round(analysis.completionPercent)}%
-              </span>
-            </h2>
+        <div className="p-5 space-y-4">
+          <p className="text-xs text-slate-300 leading-relaxed">
+            The deck is full — cargo can&apos;t be loaded. Request emergency unload?
+          </p>
 
-            <div className="mt-3 h-3 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-700 p-0.5">
-              <div
-                className="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-amber-300 rounded-full transition-all duration-300"
-                style={{ width: `${Math.min(99, analysis.completionPercent)}%` }}
-              />
+          {/* Near-Miss Preview: Mini 8x8 Cargo Deck + Missing Amber Sockets & Red Blocked Cells */}
+          <div className="p-3 rounded-xl bg-slate-900/95 border border-amber-500/40 space-y-2.5">
+            <div className="font-display text-base tracking-wider text-amber-300">
+              ONE CONTAINER AWAY FROM DISPATCH!
             </div>
-          </div>
 
-          {/* Clean Visual Preview of the Rescue Piece */}
-          <div className="py-4 px-5 bg-slate-900/90 border border-emerald-500/30 rounded-xl flex flex-col items-center justify-center">
-            <span className="text-xs font-semibold text-emerald-400 mb-3">
-              Perfect-Fit Piece Ready (+{analysis.potentialBonusPoints.toLocaleString()} PTS)
-            </span>
-            <div
-              className="grid gap-1"
-              style={{
-                gridTemplateColumns: `repeat(${rescuePiece.matrix[0].length}, 28px)`,
-              }}
-            >
-              {rescuePiece.matrix.map((row, rIdx) =>
-                row.map((val, cIdx) => (
-                  <div key={`${rIdx}-${cIdx}`} className="w-[28px] h-[28px]">
-                    {val === 1 ? (
-                      <CargoTileSVG
-                        colorId={rescuePiece.colorId}
-                        ribStyle={rescuePiece.ribStyle}
-                        isTelegraphClear={true}
+            <div className="flex items-center justify-center gap-4">
+              {/* Mini 8x8 Deck Map */}
+              <div className="w-28 h-28 p-1.5 rounded-lg bg-slate-950 border border-slate-800 grid grid-cols-8 grid-rows-8 gap-0.5 shrink-0">
+                {grid.map((row, rIdx) =>
+                  row.map((cell, cIdx) => {
+                    const isMissingSocket = missingSet.has(`${rIdx},${cIdx}`);
+                    return (
+                      <div
+                        key={`${rIdx}-${cIdx}`}
+                        className={`rounded-[2px] ${
+                          isMissingSocket
+                            ? 'bg-amber-400 animate-pulse ring-1 ring-amber-200'
+                            : cell.occupied
+                            ? 'bg-rose-500/75'
+                            : 'bg-slate-800/70'
+                        }`}
                       />
-                    ) : null}
-                  </div>
-                ))
-              )}
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Perfect-Fit Container Waiting */}
+              <div className="flex flex-col items-center justify-center text-center space-y-2">
+                <span className="text-[11px] font-semibold text-emerald-400">
+                  Your rescue shipment is ready:
+                </span>
+                <div
+                  className="grid gap-1 p-2 rounded-lg bg-slate-950 border border-emerald-500/40"
+                  style={{
+                    gridTemplateColumns: `repeat(${rescuePiece.matrix[0].length}, 22px)`,
+                  }}
+                >
+                  {rescuePiece.matrix.map((row, rIdx) =>
+                    row.map((val, cIdx) => (
+                      <div key={`${rIdx}-${cIdx}`} className="w-[22px] h-[22px]">
+                        {val === 1 ? (
+                          <CargoTileSVG
+                            colorId={rescuePiece.colorId}
+                            ribStyle={rescuePiece.ribStyle}
+                            isTelegraphClear={true}
+                          />
+                        ) : null}
+                      </div>
+                    ))
+                  )}
+                </div>
+                <span className="text-[10px] font-mono-tabular text-amber-300">
+                  +{analysis.potentialBonusPoints.toLocaleString()} TONS
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Revival Action Buttons: Spend Credits OR Watch 5s Ad */}
+          {/* Revival Options */}
           <div className="space-y-2.5">
-            <div className="grid grid-cols-5 gap-2">
-              <button
-                onClick={() => onStartRewardAd('PRECISION_FIT_SWAP')}
-                className="col-span-3 py-3.5 px-3 bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 font-bold rounded-xl transition-all flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-              >
-                <Tv className="w-4 h-4 text-slate-950 shrink-0" />
-                <span className="text-xs whitespace-nowrap">Perfect Piece (Ad)</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => onStartRewardAd('PRECISION_FIT_SWAP')}
+              className="w-full py-3.5 px-4 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 active:scale-[0.98] text-slate-950 font-display text-xl font-bold tracking-wider rounded-xl transition-all flex items-center justify-center gap-2.5 shadow-lg cursor-pointer"
+            >
+              <Tv className="w-5 h-5 text-slate-950 shrink-0" />
+              <span>WATCH RESCUE BROADCAST</span>
+            </button>
 
-              <button
-                onClick={() => onSpendCreditsForRevival('PRECISION_FIT_SWAP')}
-                className="col-span-2 py-3.5 px-2 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 shadow-lg cursor-pointer"
-              >
-                <Coins className="w-4 h-4 shrink-0" />
-                <span className="text-xs font-mono-tabular">
-                  {CREDIT_COSTS.PERFECT_FIT_PIECE} Cr
-                </span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => onSpendCreditsForRevival('PRECISION_FIT_SWAP')}
+              className="w-full py-3 px-4 bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-display text-lg font-bold tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer"
+            >
+              <span>⚓ EMERGENCY UNLOAD — {CREDIT_COSTS.PERFECT_FIT_PIECE} HC</span>
+            </button>
 
-            <div className="grid grid-cols-5 gap-2">
-              <button
-                onClick={() => onStartRewardAd('CRANE_3X3_AIRLIFT')}
-                className="col-span-3 py-3 px-3 bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-100 font-semibold rounded-xl border border-slate-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Wrench className="w-4 h-4 text-cyan-400 shrink-0" />
-                <span className="text-xs whitespace-nowrap">Clear 3×3 (Ad)</span>
-              </button>
-
-              <button
-                onClick={() => onSpendCreditsForRevival('CRANE_3X3_AIRLIFT')}
-                className="col-span-2 py-3 px-2 bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-amber-300 font-semibold rounded-xl border border-amber-500/40 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Coins className="w-3.5 h-3.5 shrink-0" />
-                <span className="text-xs font-mono-tabular">
-                  {CREDIT_COSTS.CLEAR_3X3_CENTER} Cr
-                </span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onDeclineAndEndShift}
+              className="w-full py-2.5 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white font-semibold text-xs rounded-xl border border-slate-700 cursor-pointer transition-colors"
+            >
+              ABANDON PORT · Return to Port Authority
+            </button>
           </div>
-
-          <button
-            onClick={onDeclineAndEndShift}
-            className="text-xs text-slate-400 hover:text-white py-1 px-3 cursor-pointer"
-          >
-            No Thanks, End Game
-          </button>
         </div>
       </div>
     </div>
@@ -154,7 +155,6 @@ export const SimulatedRewardAdModal: React.FC<SimulatedRewardAdModalProps> = ({
 }) => {
   const [secondsLeft, setSecondsLeft] = useState<number>(isInterstitial ? 3.5 : 5.0);
   const [clampPulses, setClampPulses] = useState<number>(0);
-  const [imgFailed, setImgFailed] = useState<boolean>(false);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -179,63 +179,93 @@ export const SimulatedRewardAdModal: React.FC<SimulatedRewardAdModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90">
-      <div className="w-full max-w-md bg-[#0F172A] border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-md bg-[#0F172A] border-2 border-amber-500/50 rounded-2xl shadow-2xl overflow-hidden">
         <div className="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs">
-          <span className="font-semibold text-amber-400">
-            {isInterstitial ? 'HARBOR TRANSIT BREAK' : 'SPONSORED'}
+          <span className="font-display text-sm tracking-wider text-amber-400">
+            TITAN ELECTRO-CLAMP — PORT SPONSOR
           </span>
           <span className="font-mono-tabular font-bold text-slate-200">
             {isCompleted ? (
-              <span className="text-emerald-400">
-                {isInterstitial ? 'READY' : 'REWARD READY'}
-              </span>
+              <span className="text-emerald-400">DISPATCH READY</span>
             ) : (
               <span>{secondsLeft.toFixed(1)}s</span>
             )}
           </span>
         </div>
 
-        <div className="relative h-56 w-full bg-slate-950 overflow-hidden">
-          {!imgFailed ? (
-            <img
-              src="/src/assets/images/titan_magnetics_sponsor_ad_1795029093634.jpg"
-              alt="Titan Magnetics heavy electromagnetic crane clamp"
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
-              className={`w-full h-full object-cover transition-transform duration-200 ${
-                clampPulses % 2 === 1 ? 'scale-105' : 'scale-100'
-              }`}
+        {/* Pure SVG Interactive Cargo Crane Playable Imagery */}
+        <div className="relative h-56 w-full bg-gradient-to-b from-[#091326] via-[#13233F] to-[#0A101D] overflow-hidden flex flex-col items-center justify-center">
+          <svg
+            viewBox="0 0 360 170"
+            className={`w-full h-full transition-transform duration-150 ${
+              clampPulses % 2 === 1 ? 'scale-105' : 'scale-100'
+            }`}
+          >
+            {/* Gantry Beam */}
+            <rect x="0" y="16" width="360" height="12" fill="#1E293B" stroke="#475569" />
+            {/* Crane Trolley & Hoist Cables */}
+            <rect x="145" y="24" width="70" height="14" rx="2" fill="#F59E0B" />
+            <line x1="165" y1="38" x2="165" y2="82" stroke="#94A3B8" strokeWidth="2.5" />
+            <line x1="195" y1="38" x2="195" y2="82" stroke="#94A3B8" strokeWidth="2.5" />
+            {/* Electromagnetic Clamp Spreader */}
+            <rect
+              x="130"
+              y="82"
+              width="100"
+              height="14"
+              rx="3"
+              fill="#D97706"
+              stroke="#FDE047"
+              strokeWidth="2"
             />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 p-6 text-center">
-              <Zap className="w-10 h-10 text-amber-400 mb-2" />
-              <div className="font-display text-lg text-white">TITAN MAGNETICS</div>
-            </div>
-          )}
-
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent" />
+            {/* Glowing Magnetic Arc */}
+            <rect
+              x="140"
+              y="98"
+              width="80"
+              height="44"
+              rx="4"
+              fill="#0284C7"
+              stroke="#38BDF8"
+              strokeWidth="2.5"
+            />
+            <text
+              x="180"
+              y="125"
+              textAnchor="middle"
+              fill="#FFFFFF"
+              fontFamily="Bebas Neue, Oswald, sans-serif"
+              fontSize="18"
+              letterSpacing="2"
+            >
+              TITAN 80-TON CLAMP
+            </text>
+          </svg>
 
           <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between gap-3">
-            <div className="font-display text-lg font-bold text-white">
-              TITAN ELECTRO-CLAMP
+            <div className="flex items-center gap-1.5 font-display text-lg text-white tracking-wider">
+              <Zap className="w-4 h-4 text-amber-400" />
+              <span>TITAN ELECTRO-CLAMP — PORT SPONSOR</span>
             </div>
             <button
+              type="button"
               onClick={handleInteractiveBoost}
-              className="px-3 py-1.5 bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/50 rounded-lg text-xs font-semibold text-amber-300 shrink-0 cursor-pointer active:scale-95 transition-transform"
+              className="px-3 py-1.5 bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/60 rounded-lg text-xs font-bold text-amber-300 shrink-0 cursor-pointer active:scale-95 transition-transform"
             >
-              Tap to Speed Up
+              Energize Winch
             </button>
           </div>
         </div>
 
         <div className="p-4 flex items-center gap-2.5">
           <button
+            type="button"
             disabled={!isCompleted}
             onClick={() => {
               soundEngine.playAdRewardUnlock();
               onCompleteAd();
             }}
-            className={`flex-1 py-3 px-4 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${
+            className={`flex-1 py-3 px-4 rounded-xl font-display text-lg tracking-wider flex items-center justify-center gap-2 transition-all ${
               isCompleted
                 ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg cursor-pointer'
                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
@@ -245,14 +275,15 @@ export const SimulatedRewardAdModal: React.FC<SimulatedRewardAdModalProps> = ({
             <span>
               {isCompleted
                 ? isInterstitial
-                  ? 'Continue to Next Level'
-                  : 'Claim Reward & Continue'
-                : `Wait ${secondsLeft.toFixed(1)}s...`}
+                  ? 'SAIL TO NEXT PORT'
+                  : 'UNLOAD & RESUME PORT'
+                : `BROADCASTING ${secondsLeft.toFixed(1)}s...`}
             </span>
           </button>
 
           {!isCompleted && !isInterstitial && (
             <button
+              type="button"
               onClick={onCancelAd}
               className="px-3 py-3 text-xs text-slate-400 hover:text-white rounded-xl border border-slate-800 cursor-pointer"
             >

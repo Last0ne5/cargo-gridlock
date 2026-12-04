@@ -1,5 +1,7 @@
 export type GameState =
   | 'TITLE_MENU'
+  | 'PORT_MAP'
+  | 'DAILY_MANIFEST_SCREEN'
   | 'PLAYING'
   | 'PAUSED'
   | 'NEAR_MISS_REVIVAL'
@@ -18,7 +20,13 @@ export type CargoColorId = 'CYAN' | 'AMBER' | 'RUST' | 'EMERALD' | 'VIOLET' | 'T
 
 export type RibStyle = 'CORRUGATED' | 'TANK' | 'BATTERY' | 'HAZARD' | 'TITANIUM';
 
-export type ContainerSkinId = 'STANDARD_FLEET' | 'RUST_BUCKET' | 'ARCTIC_FREEZE' | 'GOLD_MANIFEST';
+export type ContainerSkinId =
+  | 'skin_default'
+  | 'skin_rust'
+  | 'skin_arctic'
+  | 'skin_hazmat'
+  | 'skin_gold'
+  | 'skin_titanium';
 
 export interface GridCell {
   row: number;
@@ -100,4 +108,14 @@ export interface FloatingCallout {
   subtext?: string;
   color: string;
   createdAt: number;
+}
+
+export interface PortRunStats {
+  lightContainersLoaded: number;
+  mediumContainersLoaded: number;
+  heavyContainersLoaded: number;
+  goldAnchorCratesCleared: number;
+  hadAllClear: boolean;
+  harborCreditsEarned: number;
+  newlyUnlockedSkins: ContainerSkinId[];
 }

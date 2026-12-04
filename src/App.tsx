@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AdRewardType,
   CargoPiece,
+  ContainerSkinId,
   FloatingCallout,
   GameMode,
   GameState,
   GridCell,
   NearMissAnalysis,
+  PortRunStats,
 } from './types/game';
 import {
   analyzeNearMissState,
@@ -59,6 +61,7 @@ import {
 } from './utils/dailyChallenge';
 import {
   addPlayerBadge,
+  computePortAnchorRating,
   getCaptainRankTier,
   getProgression,
   PlayerProgression,
@@ -94,33 +97,45 @@ import { LeaderboardModal } from './components/LeaderboardModal';
 import { StoreModal, SubscriptionUpsellModal } from './components/StoreModal';
 import { ManifestScreen, RankUpCelebrationModal } from './components/ManifestScreen';
 import { ScoringGuideModal } from './components/ScoringGuideModal';
+import { TitleScreen } from './components/TitleScreen';
+import { PortMapScreen } from './components/PortMapScreen';
+import { DailyChallengeScreen } from './components/DailyChallengeScreen';
+import { LevelCompleteModal } from './components/LevelCompleteModal';
+import { SettingsModal } from './components/SettingsModal';
+import { isLegalAccepted, LegalGateModal } from './components/LegalGateModal';
+import {
+  NotificationPermissionModal,
+  shouldPromptForNotifications,
+} from './components/NotificationPermissionModal';
 import { OfflineIndicator } from './components/PWAInstallUI';
 import {
-  ArrowRight,
-  Box,
-  Calendar,
-  Coins,
+  Compass,
   FastForward,
-  Flame,
   HelpCircle,
-  Pause,
-  Play,
   PlusSquare,
   RotateCcw,
   RotateCw,
-  Shield,
-  Trophy,
-  Volume2,
-  VolumeX,
+  Ship,
   Wrench,
 } from 'lucide-react';
 
+const EMPTY_RUN_STATS: PortRunStats = {
+  lightContainersLoaded: 0,
+  mediumContainersLoaded: 0,
+  heavyContainersLoaded: 0,
+  goldAnchorCratesCleared: 0,
+  hadAllClear: false,
+  harborCreditsEarned: 0,
+  newlyUnlockedSkins: [],
+};
+
 export default function App() {
+  // Section 14 — First-Launch Legal Gate (blocks FTUE, AdMob, and analytics until accepted)
+  const [legalAccepted, setLegalAccepted] = useState<boolean>(() => isLegalAccepted());
+
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [gameMode, setGameMode] = useState<GameMode>('MANIFEST_CAMPAIGN');
   const [levelIndex, setLevelIndex] = useState<number>(0);
-  const [isMuted, setIsMuted] = useState<boolean>(false);
-  const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
 
   // Meta-Progression & Economy State
   const [creditState, setCreditState] = useState<CreditState>(() => getCreditState());
@@ -138,9 +153,15 @@ export default function App() {
   const [showManifestModal, setShowManifestModal] = useState<boolean>(false);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
   const [showScoringGuideModal, setShowScoringGuideModal] = useState<boolean>(false);
+  const [showBridgeControls, setShowBridgeControls] = useState<boolean>(false);
+  const [showNotificationPrompt, setShowNotificationPrompt] = useState<boolean>(false);
   const [rankUpCelebrationTitle, setRankUpCelebrationTitle] = useState<string | null>(null);
 
-  // Part 1 — FTUE Tutorial State
+  // Section 4 — First-drag tooltip in normal gameplay
+  const [hasShownFirstDragTooltip, setHasShownFirstDragTooltip] = useState<boolean>(false);
+  const [showDragTooltipBanner, setShowDragTooltipBanner] = useState<boolean>(false);
+
+  // Captain's Briefing (3-Step FTUE Tutorial State)
   const [ftueStep, setFtueStep] = useState<FTUEStep>(() =>
     isFTUEComplete() ? 'DONE' : 1
   );
@@ -180,6 +201,10 @@ export default function App() {
   const [rotateCharges, setRotateCharges] = useState<number>(3);
   const [boardShake, setBoardShake] = useState<'NONE' | 'SNAP' | 'HOIST' | 'JAM'>('NONE');
   const [callouts, setCallouts] = useState<FloatingCallout[]>([]);
+
+  // Section 6 — Per-Port Run Stats & Anchor Rating
+  const [portRunStats, setPortRunStats] = useState<PortRunStats>(EMPTY_RUN_STATS);
+  const [lastClearedAnchors, setLastClearedAnchors] = useState<1 | 2 | 3>(1);
 
   const [traysDealt, setTraysDealt] = useState<number>(1);
   const [euphoriaTraysLeft, setEuphoriaTraysLeft] = useState<number>(0);
@@ -229,14 +254,14 @@ export default function App() {
   }, [currentLevel, gameMode, linesClearedInLevel, score]);
 
   const spawnFloatingCallout = useCallback(
-    (text: string, subtext: string | undefined, color: string) => {
+    (text: string, subtext: string | undefined, color: string, yOffset: number = 44) => {
       const id = `callout_${Date.now()}_${Math.random()}`;
       setCallouts((prev) => [
-        ...prev.slice(-2),
+        ...prev.slice(-3),
         {
           id,
           x: 50,
-          y: 44,
+          y: yOffset,
           text,
           subtext,
           color,
@@ -250,8 +275,10 @@ export default function App() {
     []
   );
 
-  // Initialize Remote Difficulty Config, Daily Login Streak, Subscriber Allowance & FTUE on First Launch
+  // Initialize Remote Config, Voyage Streak, Subscriber Allowance & Captain's Briefing ONLY after Legal Gate is accepted
   useEffect(() => {
+    if (!legalAccepted) return;
+
     initRemoteDifficultyConfig();
 
     const subAllowance = claimDailySubscriberAllowance();
@@ -263,13 +290,12 @@ export default function App() {
     setStreakState(streakResult.state);
     if (streakResult.isNewDayLogin) {
       setPendingStreakReward(streakResult.reward);
-      // Show daily streak modal after FTUE is complete (or immediately for returning captains)
       if (isFTUEComplete()) {
         setShowDailyStreakModal(true);
       }
     }
 
-    // Part 1 — Launch directly into the 3-step FTUE tutorial on very first app launch
+    // Launch Captain's Briefing (3-step FTUE tutorial) on very first voyage after Legal Gate
     if (!isFTUEComplete()) {
       const step1 = createFTUEStep1State();
       setGrid(step1.grid);
@@ -277,7 +303,7 @@ export default function App() {
       setFtueStep(1);
       setGameState('PLAYING');
     }
-  }, []);
+  }, [legalAccepted]);
 
   const handleClaimDailyStreak = useCallback(() => {
     if (!pendingStreakReward) {
@@ -302,10 +328,12 @@ export default function App() {
 
   const startNewSession = useCallback(
     (targetMode: GameMode, targetLevelIdx: number = 0) => {
+      soundEngine.startHarborAmbience();
       const nextProg = recordGamePlayed();
       setProgression(nextProg);
+      setPortRunStats(EMPTY_RUN_STATS);
 
-      // Daily Challenge Mode setup
+      // Daily Manifest Mode setup
       if (targetMode === 'DAILY_CHALLENGE') {
         const dailyBoard = generateDeterministicDailyBoard();
         saveTodayDailyChallengeStatus({ attempted: true });
@@ -331,10 +359,10 @@ export default function App() {
         setBoostersUsedCountInLevel(0);
         setPeakOccupancyInRun(getBoardDensityPercent(dailyBoard.grid));
         levelStartTimeRef.current = Date.now();
-        trackEvent('level_start', {
-          level: 0,
+        trackEvent('port_assignment_start', {
+          port: 0,
           attempt_number: 1,
-          mode: 'DAILY_CHALLENGE',
+          mode: 'DAILY_MANIFEST',
         });
         setGameState('PLAYING');
         soundEngine.playSnapLock(2);
@@ -366,8 +394,8 @@ export default function App() {
       levelAttemptsMapRef.current[lvlNum] = attemptNum;
       levelStartTimeRef.current = Date.now();
 
-      trackEvent('level_start', {
-        level: lvlNum,
+      trackEvent('port_assignment_start', {
+        port: lvlNum,
         attempt_number: attemptNum,
         mode: targetMode,
       });
@@ -397,12 +425,6 @@ export default function App() {
     []
   );
 
-  const handleToggleMute = () => {
-    const next = !isMuted;
-    setIsMuted(next);
-    soundEngine.setMuted(next);
-  };
-
   const activePieceIndex = draggingIndex !== null ? draggingIndex : selectedPieceIndex;
   const activePiece =
     activePieceIndex !== null && dockPieces[activePieceIndex]
@@ -410,13 +432,13 @@ export default function App() {
       : null;
 
   /**
-   * Helper to spend credits for an in-game booster or revival, and trigger
-   * the Subscription Upsell Modal if the balance hits 0 mid-game.
+   * Spend Harbor Credits (HC) for Dock Equipment or Emergency Unload, and trigger
+   * the Harbor Master Pass Upsell Modal if the balance hits 0 mid-voyage.
    */
   const trySpendCreditsWithUpsell = useCallback(
     (
       cost: number,
-      boosterType:
+      equipmentType:
         | 'perfect_fit'
         | 'clear_3x3'
         | 'extra_slot'
@@ -437,10 +459,10 @@ export default function App() {
 
       setUsedBoosterOrRevivalInLevel(true);
       setBoostersUsedCountInLevel((c) => c + 1);
-      trackEvent('booster_used', {
-        booster_type: boosterType,
-        credit_cost: cost,
-        level: currentLevel ? currentLevel.levelNumber : 0,
+      trackEvent('dock_equipment_used', {
+        equipment_type: equipmentType,
+        hc_cost: cost,
+        port: currentLevel ? currentLevel.levelNumber : 0,
       });
 
       if (result.hitZero && !result.state.isSubscriber) {
@@ -476,7 +498,7 @@ export default function App() {
     setDockPieces(nextDock);
     setNearMissAnalysis(null);
     setEuphoriaTraysLeft(activeDifficultyConfig.postAdEuphoriaTrayCount);
-    spawnFloatingCallout('PERFECT PIECE READY!', undefined, '#34D399');
+    spawnFloatingCallout('RESCUE SHIPMENT READY!', undefined, '#34D399');
     setGameState('PLAYING');
   }, [
     activeDifficultyConfig.postAdEuphoriaTrayCount,
@@ -520,7 +542,7 @@ export default function App() {
     setDockPieces(updatedDock);
     setNearMissAnalysis(null);
     setEuphoriaTraysLeft(activeDifficultyConfig.postAdEuphoriaTrayCount);
-    spawnFloatingCallout('3×3 CLEARED!', undefined, '#38BDF8');
+    spawnFloatingCallout('DECK CRANE 3×3 CLEARED!', undefined, '#38BDF8');
     setGameState('PLAYING');
   }, [
     activeDifficultyConfig.postAdEuphoriaTrayCount,
@@ -532,11 +554,10 @@ export default function App() {
   const handleRotateBooster = useCallback(() => {
     if (gameState !== 'PLAYING') return;
     if (rotateCharges <= 0) {
-      // Spend 10 credits for +2 Rotate Charges if available, otherwise offer Rewarded Ad
       if (creditState.balance >= CREDIT_COSTS.ROTATE_PACK) {
         if (trySpendCreditsWithUpsell(CREDIT_COSTS.ROTATE_PACK, 'rotate_pack')) {
           setRotateCharges((c) => c + 2);
-          spawnFloatingCallout('+2 ROTATES!', '-10 CREDITS', '#FBBF24');
+          spawnFloatingCallout('+2 CARGO ROTATORS!', '-10 HC ⚓', '#FBBF24');
         }
         return;
       }
@@ -589,21 +610,21 @@ export default function App() {
     setHasExtraTraySlot(true);
     setDockPieces((prev) => [...prev, bonusPiece]);
     soundEngine.playAdRewardUnlock();
-    spawnFloatingCallout('4TH DOCK SLOT UNLOCKED!', '-15 CREDITS', '#34D399');
+    spawnFloatingCallout('EXTRA BERTH SLOT UNLOCKED!', '-15 HC ⚓', '#34D399');
   }, [gameState, grid, hasExtraTraySlot, spawnFloatingCallout, trySpendCreditsWithUpsell]);
 
   const handleSkipLevelBooster = useCallback(() => {
-    if (gameState !== 'PLAYING' || gameMode !== 'MANIFEST_CAMPAIGN') return;
+    if (gameMode !== 'MANIFEST_CAMPAIGN') return;
     if (!trySpendCreditsWithUpsell(CREDIT_COSTS.SKIP_LEVEL, 'skip_level')) {
       return;
     }
     activateSawtoothBreathingRoom(3);
     soundEngine.playAdRewardUnlock();
     startNewSession('MANIFEST_CAMPAIGN', levelIndex + 1);
-  }, [gameMode, gameState, levelIndex, startNewSession, trySpendCreditsWithUpsell]);
+  }, [gameMode, levelIndex, startNewSession, trySpendCreditsWithUpsell]);
 
   const handleCompleteLevel = useCallback(
-    (finalLines: number, finalScore: number) => {
+    (finalLines: number, finalScore: number, hadAllClearInRun: boolean) => {
       if (usedBoosterOrRevivalInLevel) {
         activateSawtoothBreathingRoom(3);
       }
@@ -619,36 +640,62 @@ export default function App() {
         setCreditState(nextCredits);
         const nextProg = addPlayerBadge(`Daily Manifest ${rec.date}`);
         setProgression(nextProg);
-        trackEvent('daily_challenge_complete', {
+        setLastClearedAnchors(3);
+        setPortRunStats((prev) => ({
+          ...prev,
+          harborCreditsEarned: prev.harborCreditsEarned + DAILY_CHALLENGE_CREDIT_REWARD,
+        }));
+        trackEvent('daily_manifest_complete', {
           date: rec.date,
-          lines_cleared: finalLines,
+          shipments_dispatched: finalLines,
         });
         setGameState('ROUND_SUMMARY');
         return;
       }
 
       const lvlNumber = currentLevel ? currentLevel.levelNumber : levelIndex + 1;
-      const { isFirstTimeClear, progression: nextProg } = recordLevelCompleted(lvlNumber);
+      const targetTons = currentLevel ? currentLevel.targetScore : 5000;
+      const anchorsEarned = computePortAnchorRating(
+        finalScore,
+        targetTons,
+        hadAllClearInRun
+      );
+      setLastClearedAnchors(anchorsEarned);
+
+      const { isFirstTimeClear, newlyUnlockedSkins, progression: nextProg } =
+        recordLevelCompleted(lvlNumber, anchorsEarned);
       setProgression(nextProg);
 
-      const clearCreditReward = isFirstTimeClear ? 5 : 2;
+      const clearCreditReward = isFirstTimeClear ? 10 + anchorsEarned * 2 : 4;
       const nextCredits = earnCredits(clearCreditReward);
       setCreditState(nextCredits);
+
+      setPortRunStats((prev) => ({
+        ...prev,
+        harborCreditsEarned: prev.harborCreditsEarned + clearCreditReward,
+        newlyUnlockedSkins,
+      }));
 
       const elapsedSeconds = Math.max(
         1,
         Math.round((Date.now() - levelStartTimeRef.current) / 1000)
       );
-      trackEvent('level_complete', {
-        level: lvlNumber,
-        lines_cleared: finalLines,
-        boosters_used: boostersUsedCountInLevel,
+      trackEvent('manifest_cleared', {
+        port: lvlNumber,
+        shipments_dispatched: finalLines,
+        cargo_tonnage: finalScore,
+        dock_equipment_used: boostersUsedCountInLevel,
         time_seconds: elapsedSeconds,
       });
 
       const nextSessionCleared = levelsCompletedInSession + 1;
       setLevelsCompletedInSession(nextSessionCleared);
       setGameState('ROUND_SUMMARY');
+
+      // Section 15 — Prompt for Push Notification Permission after first Port completion
+      if (shouldPromptForNotifications()) {
+        setShowNotificationPrompt(true);
+      }
     },
     [
       boostersUsedCountInLevel,
@@ -669,7 +716,7 @@ export default function App() {
         return;
       }
 
-      // In FTUE Step 2/3, only allow dropping on the completing row 4 cavity (row 4, col 3)
+      // In Captain's Briefing Step 2/3, only allow dropping on row 4, col 3
       if ((ftueStep === 2 || ftueStep === 3) && (startRow !== 4 || startCol !== 3)) {
         soundEngine.playInvalidDrop();
         return;
@@ -680,6 +727,7 @@ export default function App() {
       const linesCount = clearedRows.length + clearedCols.length;
       const cellCount = countPieceCells(piece.matrix);
 
+      // Section 5 — Place a container: magnetic latch clunk + haptic snap (no floating text)
       soundEngine.playSnapLock(cellCount);
 
       if (boardRef.current && particleRef.current) {
@@ -708,7 +756,7 @@ export default function App() {
         });
       }
 
-      // Part 1 — FTUE Step Progression
+      // Captain's Briefing Step 1 -> Step 2
       if (ftueStep === 1) {
         const step2 = createFTUEStep2State();
         setGrid(step2.grid);
@@ -745,13 +793,34 @@ export default function App() {
       const updatedScore = score + gainedPoints;
       const updatedLevelLines = linesClearedInLevel + linesCount;
 
-      // Record shape in Cargo Manifest & check Captain Rank promotion
-      const progUpdate = recordPlacementAndLines(piece.templateId, linesCount);
+      // Update Per-Port Shipping Manifest Stats
+      const nextHadAllClear = portRunStats.hadAllClear || isAllClear;
+      setPortRunStats((prev) => ({
+        ...prev,
+        lightContainersLoaded:
+          prev.lightContainersLoaded + (piece.weightClass === 'LIGHT' ? 1 : 0),
+        mediumContainersLoaded:
+          prev.mediumContainersLoaded + (piece.weightClass === 'MEDIUM' ? 1 : 0),
+        heavyContainersLoaded:
+          prev.heavyContainersLoaded + (piece.weightClass === 'HEAVY' ? 1 : 0),
+        goldAnchorCratesCleared: prev.goldAnchorCratesCleared + anchorsCleared,
+        hadAllClear: prev.hadAllClear || isAllClear,
+        harborCreditsEarned: prev.harborCreditsEarned + (isAllClear ? 15 : 0),
+      }));
+
+      // Record shape in Cargo Manifest & check Captain's Rank promotion
+      const currentPortNum = currentLevel ? currentLevel.levelNumber : 1;
+      const progUpdate = recordPlacementAndLines(
+        piece.templateId,
+        linesCount,
+        currentPortNum
+      );
       setProgression(progUpdate.progression);
       if (progUpdate.rankUpNewTitle) {
         setRankUpCelebrationTitle(progUpdate.rankUpNewTitle);
       }
 
+      // Section 5 — Line Clear & Scoring Feedback (Exact Port/Shipping Language & Audio Cues)
       if (linesCount > 0) {
         addWeeklyLinesCleared(linesCount, updatedScore);
         soundEngine.playLineHoist(linesCount, nextStreak, isAllClear);
@@ -762,20 +831,40 @@ export default function App() {
           setCreditState(allClearCredits);
         }
 
-        const label = isAllClear
-          ? 'ALL CLEAR! (+15 CR)'
-          : linesCount >= 3
-          ? `MEGA ×${linesCount}!`
+        const primaryCallout = isAllClear
+          ? 'DECK CLEARED — ADMIRAL MOVE!'
+          : linesCount >= 4
+          ? 'FULL CARGO HAUL!'
+          : linesCount === 3
+          ? 'TRIPLE FREIGHT!'
           : linesCount === 2
-          ? 'DOUBLE CLEAR!'
-          : nextStreak > 1
-          ? `COMBO ×${nextStreak}!`
-          : 'LINE CLEARED!';
+          ? 'DOUBLE DISPATCH!'
+          : 'SHIPMENT DISPATCHED!';
+
+        const comboSubtext =
+          nextStreak >= 3
+            ? `MEGA HAUL ×${nextStreak} · +${gainedPoints.toLocaleString()} TONS`
+            : nextStreak === 2
+            ? `COMBO LOAD ×2 · +${gainedPoints.toLocaleString()} TONS`
+            : `+${gainedPoints.toLocaleString()} TONS`;
+
         spawnFloatingCallout(
-          label,
-          `+${gainedPoints.toLocaleString()}`,
-          isAllClear || linesCount >= 2 ? '#FACC15' : '#34D399'
+          primaryCallout,
+          comboSubtext,
+          isAllClear || linesCount >= 2 ? '#FACC15' : '#34D399',
+          42
         );
+
+        // Gold Anchor Crates cleared feedback
+        if (anchorsCleared > 0) {
+          soundEngine.playGoldAnchorClank();
+          spawnFloatingCallout(
+            `+${anchorsCleared * 180} TONS ⚓`,
+            'GOLD ANCHOR CRATE',
+            '#FBBF24',
+            58
+          );
+        }
       } else {
         setBoardShake('SNAP');
       }
@@ -802,23 +891,23 @@ export default function App() {
       setDraggingIndex(null);
       setHoverPlacement(null);
 
-      // Check Daily Challenge completion
+      // Check Daily Manifest completion
       if (
         gameMode === 'DAILY_CHALLENGE' &&
         updatedLevelLines >= DAILY_CHALLENGE_TARGET_LINES
       ) {
         setTimeout(() => {
-          soundEngine.playAdRewardUnlock();
-          handleCompleteLevel(updatedLevelLines, updatedScore);
+          soundEngine.playLineHoist(4, 3, true);
+          handleCompleteLevel(updatedLevelLines, updatedScore, nextHadAllClear);
         }, 420);
         return;
       }
 
-      // Check Campaign Level completion by Target Points (2,000 / 5,000 / 10,000 / 20,000 PTS)
+      // Check Port Assignment completion by Cargo Tonnage Target (5,000 / 10,000 / 15,000 / 20,000 TONS)
       if (currentLevel && updatedScore >= currentLevel.targetScore) {
         setTimeout(() => {
-          soundEngine.playAdRewardUnlock();
-          handleCompleteLevel(updatedLevelLines, updatedScore);
+          soundEngine.playLineHoist(4, 3, true);
+          handleCompleteLevel(updatedLevelLines, updatedScore, nextHadAllClear);
         }, 420);
         return;
       }
@@ -945,6 +1034,7 @@ export default function App() {
       handleCompleteLevel,
       hasExtraTraySlot,
       linesClearedInLevel,
+      portRunStats.hadAllClear,
       score,
       spawnFloatingCallout,
       traysDealt,
@@ -1045,7 +1135,6 @@ export default function App() {
 
       if (resolved && resolved.isValid) {
         const totalCleared = resolved.clearedRows.length + resolved.clearedCols.length;
-        // Part 1 FTUE Step 2 -> Step 3 transition when player hovers over the completing position
         if (ftueStep === 2 && totalCleared > 0) {
           setFtueStep(3);
         }
@@ -1065,6 +1154,7 @@ export default function App() {
     };
 
     const handlePointerUp = (e: PointerEvent) => {
+      setShowDragTooltipBanner(false);
       const resolved = resolveBoardPlacementFromPoint(e.clientX, e.clientY, piece);
       if (resolved && resolved.isValid) {
         commitPiecePlacement(draggingIndex, resolved.row, resolved.col);
@@ -1092,23 +1182,22 @@ export default function App() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (!legalAccepted) return;
       if (gameState === 'TITLE_MENU' && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
-        startNewSession(gameMode, 0);
+        setGameState('PORT_MAP');
       } else if (gameState === 'PLAYING' && ftueStep === 'DONE') {
         if (e.key === 'Escape') {
-          setGameState('PAUSED');
+          setShowBridgeControls((v) => !v);
         } else if (e.key === 'r' || e.key === 'R') {
           e.preventDefault();
           handleRotateBooster();
         }
-      } else if (gameState === 'PAUSED' && e.key === 'Escape') {
-        setGameState('PLAYING');
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [ftueStep, gameMode, gameState, handleRotateBooster, startNewSession]);
+  }, [ftueStep, gameState, handleRotateBooster, legalAccepted]);
 
   const handleCompleteRewardAd = useCallback(() => {
     const adStats = recordRewardedAdWatched(pendingAdContext);
@@ -1121,7 +1210,7 @@ export default function App() {
     if (pendingAdReward === 'FREE_10_CREDITS') {
       const nextCredits = earnCredits(10);
       setCreditState(nextCredits);
-      spawnFloatingCallout('+10 CREDITS!', undefined, '#FBBF24');
+      spawnFloatingCallout('+10 HC ⚓!', undefined, '#FBBF24');
       setGameState('PLAYING');
       return;
     }
@@ -1173,17 +1262,17 @@ export default function App() {
       recordEndlessPeakOccupancy(Math.max(peakOccupancyInRun, occupancy));
     }
     const lvlNum = currentLevel ? currentLevel.levelNumber : 0;
-    trackEvent('level_fail', {
-      level: lvlNum,
-      board_occupancy_pct: occupancy,
+    trackEvent('port_overloaded', {
+      port: lvlNum,
+      deck_occupancy_pct: occupancy,
       attempt_number: levelAttemptsMapRef.current[lvlNum] || 1,
     });
     setGameState('GAME_OVER');
   }, [currentLevel, gameMode, grid, peakOccupancyInRun]);
 
-  const handleProceedToNextLevel = useCallback(() => {
+  const handleProceedToNextPort = useCallback(() => {
     if (gameMode === 'DAILY_CHALLENGE') {
-      setGameState('TITLE_MENU');
+      setGameState('DAILY_MANIFEST_SCREEN');
       return;
     }
     if (shouldShowInterstitialAd(levelsCompletedInSession, creditState.isSubscriber)) {
@@ -1229,228 +1318,104 @@ export default function App() {
     return set;
   }, [nearMissAnalysis]);
 
-  const effectiveSkin =
-    creditState.isSubscriber && progression.activeSkin === 'STANDARD_FLEET'
-      ? 'GOLD_MANIFEST'
+  const effectiveSkin: ContainerSkinId =
+    creditState.isSubscriber && progression.activeSkin === 'skin_default'
+      ? 'skin_titanium'
       : progression.activeSkin;
 
   // ============================================================================
-  // 1. SIMPLE, ATTRACTIVE MOBILE TITLE SCREEN
+  // SECTION 14 — FIRST-LAUNCH LEGAL GATE (MUST BLOCK EVERYTHING UNTIL ACCEPTED)
+  // ============================================================================
+  if (!legalAccepted) {
+    return (
+      <LegalGateModal
+        onAcceptAndSetSail={() => {
+          soundEngine.startHarborAmbience();
+          setLegalAccepted(true);
+        }}
+      />
+    );
+  }
+
+  // ============================================================================
+  // SECTION 3 — VISUAL PORT MAP (Level Campaign Screen)
+  // ============================================================================
+  if (gameState === 'PORT_MAP') {
+    return (
+      <>
+        <OfflineIndicator />
+        <PortMapScreen
+          progression={progression}
+          harborCredits={creditState.balance}
+          initialPortNumber={levelIndex + 1}
+          onSelectAndLoadPort={(portIdx) => {
+            startNewSession('MANIFEST_CAMPAIGN', portIdx);
+          }}
+          onBackToPortAuthority={() => setGameState('TITLE_MENU')}
+        />
+      </>
+    );
+  }
+
+  // ============================================================================
+  // SECTION 8 — DAILY MANIFEST & WEEKLY HARBOR LEAGUE SCREEN
+  // ============================================================================
+  if (gameState === 'DAILY_MANIFEST_SCREEN') {
+    return (
+      <>
+        <OfflineIndicator />
+        <DailyChallengeScreen
+          dailyStatus={dailyStatus}
+          playerRankTitle={currentRankTier.title}
+          onStartDailyManifest={() => startNewSession('DAILY_CHALLENGE', 0)}
+          onBackToPortAuthority={() => setGameState('TITLE_MENU')}
+        />
+      </>
+    );
+  }
+
+  // ============================================================================
+  // SECTION 2 — TITLE SCREEN (Dusk Port Scene, 60s Ship Crossing, 6 Maritime Buttons)
   // ============================================================================
   if (gameState === 'TITLE_MENU') {
-    const dailyNeedsAttention = !dailyStatus.completed;
-
     return (
-      <main className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col items-center justify-between px-6 py-5 select-none">
+      <>
         <OfflineIndicator />
+        <TitleScreen
+          rankTier={currentRankTier}
+          harborCredits={creditState.balance}
+          bestTonnage={highScore}
+          dailyCompletedToday={dailyStatus.completed}
+          masteredShapesCount={progression.cargoManifest.length}
+          onSetSail={() => {
+            soundEngine.startHarborAmbience();
+            setGameState('PORT_MAP');
+          }}
+          onOpenWaters={() => {
+            startNewSession('ENDLESS_SURGE', 0);
+          }}
+          onOpenDailyManifest={() => {
+            soundEngine.startHarborAmbience();
+            setGameState('DAILY_MANIFEST_SCREEN');
+          }}
+          onOpenCargoManifest={() => {
+            soundEngine.startHarborAmbience();
+            setShowManifestModal(true);
+          }}
+          onOpenSupplyDepot={() => {
+            soundEngine.startHarborAmbience();
+            setShowStoreModal(true);
+          }}
+          onOpenBridgeControls={() => {
+            soundEngine.startHarborAmbience();
+            setShowBridgeControls(true);
+          }}
+          onOpenScoringGuide={() => {
+            soundEngine.startHarborAmbience();
+            setShowScoringGuideModal(true);
+          }}
+        />
 
-        {/* Atmospheric Twilight Port Backdrop */}
-        {!heroImgFailed ? (
-          <img
-            src="/src/assets/images/cargo_port_hero_backdrop_1795029092961.jpg"
-            alt="Cargo Port Backdrop"
-            referrerPolicy="no-referrer"
-            onError={() => setHeroImgFailed(true)}
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-b from-[#0F172A] via-[#1E293B] to-[#0F172A]" />
-        )}
-
-        {/* Measured Contrast Scrim */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/75 to-slate-950/55" />
-
-        {/* Top Bar: Captain Rank Badge, Streak & Credit Store Button */}
-        <div className="relative z-10 w-full max-w-sm flex items-center justify-between">
-          <button
-            onClick={() => setShowManifestModal(true)}
-            className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 flex items-center gap-2 text-xs font-bold text-white cursor-pointer hover:border-amber-400/60"
-          >
-            <Shield className="w-4 h-4 text-amber-400" />
-            <span>{currentRankTier.title}</span>
-          </button>
-
-          <div className="flex items-center gap-2">
-            {streakState.currentStreak > 0 && (
-              <div className="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/40 flex items-center gap-1 text-xs font-mono-tabular font-bold text-amber-300">
-                <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-                <span>{streakState.currentStreak}d</span>
-              </div>
-            )}
-
-            <button
-              onClick={() => setShowStoreModal(true)}
-              className="px-3 py-1.5 rounded-xl bg-slate-900/90 border border-amber-500/50 flex items-center gap-1.5 text-xs font-mono-tabular font-bold text-amber-300 cursor-pointer hover:bg-slate-800"
-            >
-              <Coins className="w-3.5 h-3.5 text-amber-400" />
-              <span>{creditState.balance}</span>
-            </button>
-
-            <button
-              onClick={() => setShowScoringGuideModal(true)}
-              className="p-1.5 rounded-xl bg-slate-900/90 border border-slate-700/80 text-slate-300 hover:text-amber-300 hover:border-amber-400/60 cursor-pointer"
-              aria-label="Scoring & Level Targets Guide"
-              title="Scoring & Level Targets"
-            >
-              <HelpCircle className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Clean Centered Hero Column */}
-        <div className="relative z-10 w-full max-w-sm flex flex-col items-center text-center space-y-5">
-          {/* Tactile 2×2 Cargo Block Emblem + Title Lockup */}
-          <div className="flex flex-col items-center space-y-3">
-            <div className="grid grid-cols-2 gap-2 p-3 bg-slate-900/90 border border-slate-700/80 rounded-2xl shadow-2xl">
-              <div className="w-11 h-11">
-                <CargoTileSVG colorId="CYAN" ribStyle="CORRUGATED" skinId={effectiveSkin} />
-              </div>
-              <div className="w-11 h-11">
-                <CargoTileSVG
-                  colorId="AMBER"
-                  ribStyle="TANK"
-                  skinId={effectiveSkin}
-                  isAnchorCrate={true}
-                />
-              </div>
-              <div className="w-11 h-11">
-                <CargoTileSVG
-                  colorId="EMERALD"
-                  ribStyle="BATTERY"
-                  skinId={effectiveSkin}
-                  isTelegraphClear={true}
-                />
-              </div>
-              <div className="w-11 h-11">
-                <CargoTileSVG colorId="RUST" ribStyle="HAZARD" skinId={effectiveSkin} />
-              </div>
-            </div>
-
-            <svg
-              viewBox="0 0 360 54"
-              className="w-72 sm:w-80 h-auto block"
-              aria-label="Cargo Gridlock"
-            >
-              <text
-                x="180"
-                y="42"
-                textAnchor="middle"
-                fill="#FFFFFF"
-                fontFamily="Oswald, sans-serif"
-                fontWeight="700"
-                fontSize="44"
-                letterSpacing="2.5"
-              >
-                CARGO GRIDLOCK
-              </text>
-            </svg>
-
-            <div className="flex items-center gap-2 text-sm text-amber-400 font-mono-tabular font-semibold">
-              <Trophy className="w-4 h-4" />
-              <span>BEST SCORE: {highScore.toLocaleString()}</span>
-            </div>
-          </div>
-
-          {/* Simple 2-Button Mode Switcher */}
-          <div className="w-full grid grid-cols-2 gap-2 p-1.5 bg-slate-900/90 border border-slate-800 rounded-xl">
-            <button
-              onClick={() => setGameMode('MANIFEST_CAMPAIGN')}
-              className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                gameMode === 'MANIFEST_CAMPAIGN'
-                  ? 'bg-amber-500 text-slate-950 shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Level Campaign
-            </button>
-            <button
-              onClick={() => setGameMode('ENDLESS_SURGE')}
-              className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                gameMode === 'ENDLESS_SURGE'
-                  ? 'bg-cyan-400 text-slate-950 shadow-md'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Classic Endless
-            </button>
-          </div>
-
-          {/* Big Primary Play Button */}
-          <div className="w-full space-y-2.5">
-            <button
-              onClick={() =>
-                startNewSession(
-                  gameMode === 'DAILY_CHALLENGE' ? 'MANIFEST_CAMPAIGN' : gameMode,
-                  levelIndex
-                )
-              }
-              className="w-full py-4 bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 active:scale-[0.98] text-slate-950 font-display text-2xl font-bold tracking-wider rounded-2xl shadow-2xl transition-all flex items-center justify-center gap-3 cursor-pointer"
-            >
-              <Play className="w-6 h-6 fill-current" />
-              <span>PLAY NOW</span>
-            </button>
-
-            {/* Daily Challenge Button with Pulsing Indicator if not completed today */}
-            <button
-              onClick={() => {
-                if (!dailyStatus.completed && !dailyStatus.attempted) {
-                  startNewSession('DAILY_CHALLENGE', 0);
-                }
-              }}
-              disabled={dailyStatus.completed || dailyStatus.attempted}
-              className={`relative w-full py-3 px-4 rounded-xl border font-bold text-xs flex items-center justify-between transition-all ${
-                dailyStatus.completed
-                  ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 cursor-default'
-                  : dailyStatus.attempted
-                  ? 'bg-slate-900/70 border-slate-800 text-slate-500 cursor-not-allowed'
-                  : 'bg-slate-900/90 hover:bg-slate-800 border-emerald-400/60 text-white cursor-pointer'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-emerald-400" />
-                <span>
-                  {dailyStatus.completed
-                    ? "Today's Manifest Completed"
-                    : dailyStatus.attempted
-                    ? "Today's Manifest Attempted (Come Back Tomorrow)"
-                    : "Daily Challenge — Today's Manifest: Clear 8 Lines"}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="font-mono-tabular text-amber-400">+50 CR</span>
-                {dailyNeedsAttention && !dailyStatus.attempted && (
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                )}
-              </div>
-            </button>
-          </div>
-
-          {/* Compact Meta-Progression Row: Cargo Manifest & Weekly League */}
-          <div className="w-full grid grid-cols-2 gap-2">
-            <button
-              onClick={() => setShowManifestModal(true)}
-              className="py-2.5 px-3 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Box className="w-4 h-4 text-amber-400" />
-              <span>Manifest ({progression.cargoManifest.length}/19)</span>
-            </button>
-
-            <button
-              onClick={() => setShowLeaderboardModal(true)}
-              className="py-2.5 px-3 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-800 text-xs font-semibold text-slate-200 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Trophy className="w-4 h-4 text-cyan-400" />
-              <span>Weekly League</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Single Flat Control-Hint Line */}
-        <div className="relative z-10 text-xs text-slate-400">
-          Drag blocks to grid · Fill rows or columns to clear
-        </div>
-
-        {/* Modals accessible from Title Screen */}
         {showDailyStreakModal && pendingStreakReward && (
           <DailyStreakModal
             streakState={streakState}
@@ -1494,21 +1459,29 @@ export default function App() {
             onClose={() => setShowScoringGuideModal(false)}
           />
         )}
-      </main>
+
+        {showBridgeControls && (
+          <SettingsModal
+            isInGameplay={false}
+            onGoPortAuthority={() => setGameState('TITLE_MENU')}
+            onClose={() => setShowBridgeControls(false)}
+          />
+        )}
+      </>
     );
   }
 
   // ============================================================================
-  // 2. CLEAN, DISTRACTION-FREE GAMEPLAY VIEW
+  // SECTION 4 — GAMEPLAY SCREEN (Magnetized Steel Deck, Rivets, Crane Dock Bays)
   // ============================================================================
   const isTutorialActive = ftueStep !== 'DONE';
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#0F172A] flex flex-col justify-between select-none">
+    <div className="relative w-screen h-screen overflow-hidden bg-[#0B1220] flex flex-col justify-between select-none">
       <OfflineIndicator />
       <ParticleCanvas ref={particleRef} />
 
-      {/* Part 1 — FTUE Tutorial Overlay (Rendered above ParticleCanvas) */}
+      {/* Captain's Briefing (3-Step FTUE Tutorial Overlay) */}
       {isTutorialActive && (
         <FTUETutorialOverlay
           step={ftueStep}
@@ -1523,115 +1496,166 @@ export default function App() {
         />
       )}
 
-      {/* MINIMAL PERIMETER TOP BAR */}
+      {/* TOP HUD: Left ⚓ Cargo Tonnage | Center PORT X with ship icon | Right ⚓ HC balance + Bridge Controls */}
       <header className="relative z-30 w-full max-w-md mx-auto px-4 pt-3 pb-1 flex items-center justify-between">
-        {/* Best Score & Credit Balance */}
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 text-amber-400 font-mono-tabular">
-            <Trophy className="w-4 h-4 shrink-0" />
-            <span className="text-xs font-bold">{highScore.toLocaleString()}</span>
+        {/* Left: ⚓ Cargo Tonnage in large stencil font */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-amber-400 text-lg">⚓</span>
+          <div>
+            <div className="text-[10px] font-mono-tabular uppercase tracking-wider text-slate-400 leading-none">
+              Cargo Tonnage
+            </div>
+            <div className="font-display text-2xl sm:text-3xl font-bold text-white tracking-wider leading-none mt-0.5">
+              {score.toLocaleString()}{' '}
+              <span className="text-sm text-amber-400">TONS</span>
+            </div>
           </div>
-
-          <button
-            onClick={() => !isTutorialActive && setShowStoreModal(true)}
-            className="px-2.5 py-1 rounded-lg bg-slate-900 border border-amber-500/40 flex items-center gap-1 text-xs font-mono-tabular font-bold text-amber-300 cursor-pointer"
-          >
-            <Coins className="w-3.5 h-3.5 text-amber-400" />
-            <span>{creditState.balance}</span>
-          </button>
         </div>
 
-        {/* Center Main Score */}
-        <div className="font-mono-tabular text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-          {score.toLocaleString()}
-        </div>
+        {/* Center: Port Number — "PORT 14" with small ship icon */}
+        <button
+          type="button"
+          onClick={() => {
+            if (!isTutorialActive && gameMode === 'MANIFEST_CAMPAIGN') {
+              setGameState('PORT_MAP');
+            }
+          }}
+          className="px-3 py-1.5 rounded-xl bg-slate-900/95 border border-slate-700/90 flex items-center gap-1.5 text-white shadow-md cursor-pointer hover:border-amber-400/60"
+        >
+          <Ship className="w-4 h-4 text-amber-400 shrink-0" />
+          <span className="font-display text-lg tracking-wider">
+            {gameMode === 'DAILY_CHALLENGE'
+              ? 'DAILY MANIFEST'
+              : currentLevel
+              ? `PORT ${currentLevel.levelNumber}`
+              : 'OPEN WATERS'}
+          </span>
+        </button>
 
-        {/* Help ('?'), Audio & Pause Controls */}
+        {/* Right: ⚓ HC balance + '?' Guide + Bridge Controls */}
         <div className="flex items-center gap-1.5">
           <button
+            type="button"
+            onClick={() => !isTutorialActive && setShowStoreModal(true)}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-amber-500/40 flex items-center gap-1 text-xs font-mono-tabular font-bold text-amber-300 cursor-pointer"
+          >
+            <span>⚓</span>
+            <span>{creditState.balance} HC</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowScoringGuideModal(true)}
             className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-amber-300 hover:text-amber-200 cursor-pointer"
-            aria-label="Scoring & Level Targets"
-            title="Scoring & Level Targets"
+            aria-label="Cargo Tonnage & Port Targets"
+            title="Cargo Tonnage & Port Targets"
           >
             <HelpCircle className="w-4 h-4" />
           </button>
 
-          <button
-            onClick={handleToggleMute}
-            className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
-            aria-label={isMuted ? 'Unmute Audio' : 'Mute Audio'}
-          >
-            {isMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-
           {!isTutorialActive && (
             <button
-              onClick={() => setGameState(gameState === 'PAUSED' ? 'PLAYING' : 'PAUSED')}
+              type="button"
+              onClick={() => setShowBridgeControls(true)}
               className="p-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl text-slate-300 hover:text-white cursor-pointer"
-              aria-label="Pause Game"
+              aria-label="Bridge Controls"
+              title="Bridge Controls"
             >
-              <Pause className="w-4 h-4" />
+              <Compass className="w-4 h-4" />
             </button>
           )}
         </div>
       </header>
 
-      {/* Clean Progress Bar (Campaign Target Points or Daily Challenge Lines) */}
+      {/* MANIFEST PROGRESS BAR (Animated Cargo Container Texture Sliding in from Left) */}
       {(currentLevel || gameMode === 'DAILY_CHALLENGE') && (
         <div className="w-full max-w-md mx-auto px-4">
-          <div className="flex items-center justify-between text-xs text-slate-400 font-mono-tabular mb-1">
-            <span>
-              {gameMode === 'DAILY_CHALLENGE'
-                ? "TODAY'S MANIFEST: CLEAR 8 LINES"
-                : `LEVEL ${currentLevel?.levelNumber} · ${currentRankTier.title.toUpperCase()}`}
+          <div className="flex items-center justify-between text-[11px] font-mono-tabular mb-1">
+            <span className="font-display text-sm tracking-wider text-slate-300">
+              MANIFEST PROGRESS
             </span>
-            <span className="text-emerald-400 font-semibold">
+            <span className="text-emerald-400 font-bold">
               {gameMode === 'DAILY_CHALLENGE'
-                ? `${linesClearedInLevel} / ${DAILY_CHALLENGE_TARGET_LINES} LINES`
-                : `${score.toLocaleString()} / ${currentLevel?.targetScore.toLocaleString()} PTS`}
+                ? `TARGET: ${linesClearedInLevel} / ${DAILY_CHALLENGE_TARGET_LINES} SHIPMENT ROWS`
+                : `TARGET: ${currentLevel?.targetScore.toLocaleString()} TONS`}
             </span>
           </div>
-          <div className="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+          <div className="h-2.5 w-full bg-slate-950 rounded-full overflow-hidden border border-slate-700/90 shadow-inner">
             <div
-              className="h-full bg-gradient-to-r from-emerald-500 to-amber-400 transition-all duration-300"
+              className="h-full cargo-progress-texture transition-all duration-300"
               style={{ width: `${Math.min(100, quotaCompletionPercent)}%` }}
             />
           </div>
         </div>
       )}
 
-      {/* CENTER PLAYFIELD: 8×8 CARGO GRID */}
+      {/* First-Drag Tooltip Banner */}
+      {showDragTooltipBanner && !isTutorialActive && (
+        <div className="w-full max-w-md mx-auto px-4 pt-1">
+          <div className="px-3 py-1.5 rounded-xl bg-emerald-950/90 border border-emerald-400/60 text-center text-xs font-semibold text-emerald-200 shadow-lg">
+            Drag containers onto the deck — green locks mean a row dispatches!
+          </div>
+        </div>
+      )}
+
+      {/* CENTER PLAYFIELD: 8×8 MAGNETIZED STEEL CARGO DECK WITH RIVETS & CORNER BOLTS */}
       <main className="relative flex-1 flex flex-col items-center justify-center px-4 py-1">
         <div
           ref={boardRef}
-          className={`relative w-full max-w-[410px] sm:max-w-[440px] aspect-square bg-[#161F30] p-2.5 rounded-2xl border-2 shadow-2xl transition-transform duration-100 ${
+          className={`relative w-full max-w-[410px] sm:max-w-[440px] aspect-square bg-[#151E2E] p-3 rounded-2xl border-4 shadow-2xl transition-transform duration-100 ${
             boardShake === 'HOIST'
-              ? 'scale-[1.02] border-emerald-400/70'
+              ? 'scale-[1.02] border-emerald-400'
               : boardShake === 'SNAP'
-              ? 'scale-[0.992] border-slate-700'
+              ? 'scale-[0.992] border-slate-600'
               : boardShake === 'JAM'
-              ? 'translate-x-1 border-amber-500'
+              ? 'translate-x-1 border-rose-500'
               : creditState.isSubscriber
-              ? 'border-amber-400/70'
-              : 'border-slate-700/90'
+              ? 'border-amber-400/80'
+              : 'border-[#334155]'
           }`}
         >
-          {/* Floating Combo Callouts */}
-          <div className="absolute inset-0 pointer-events-none z-30 flex flex-col items-center justify-center">
+          {/* Subtle Riveted Steel Plating SVG Pattern */}
+          <svg
+            className="absolute inset-0 w-full h-full pointer-events-none opacity-20 rounded-xl"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <defs>
+              <pattern
+                id="steelDeckRivets"
+                width="32"
+                height="32"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="4" cy="4" r="1" fill="#94A3B8" />
+                <circle cx="28" cy="4" r="1" fill="#94A3B8" />
+                <circle cx="4" cy="28" r="1" fill="#94A3B8" />
+                <circle cx="28" cy="28" r="1" fill="#94A3B8" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#steelDeckRivets)" />
+          </svg>
+
+          {/* Heavy Industrial Corner Bolt Details */}
+          <span className="absolute top-1.5 left-1.5 w-2.5 h-2.5 rounded-full bg-slate-500 border border-slate-900 shadow-inner pointer-events-none" />
+          <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-slate-500 border border-slate-900 shadow-inner pointer-events-none" />
+          <span className="absolute bottom-1.5 left-1.5 w-2.5 h-2.5 rounded-full bg-slate-500 border border-slate-900 shadow-inner pointer-events-none" />
+          <span className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-slate-500 border border-slate-900 shadow-inner pointer-events-none" />
+
+          {/* Section 5 — Floating Stencil Callouts */}
+          <div className="absolute inset-0 pointer-events-none z-30 flex flex-col items-center justify-center gap-2">
             {callouts.map((c) => (
               <div
                 key={c.id}
-                className="px-4 py-2 rounded-xl bg-slate-950/90 border border-slate-700 shadow-2xl text-center animate-bounce"
+                className="px-4 py-2 rounded-xl bg-slate-950/95 border-2 border-slate-600 shadow-2xl text-center animate-float-callout"
               >
                 <div
-                  className="font-display text-xl font-bold tracking-wide"
+                  className="font-display text-2xl font-bold tracking-wider"
                   style={{ color: c.color }}
                 >
                   {c.text}
                 </div>
                 {c.subtext && (
-                  <div className="font-mono-tabular text-xs text-slate-200">
+                  <div className="font-mono-tabular text-xs font-bold text-slate-200">
                     {c.subtext}
                   </div>
                 )}
@@ -1639,8 +1663,8 @@ export default function App() {
             ))}
           </div>
 
-          {/* 8×8 Socket Grid */}
-          <div className="w-full h-full grid grid-cols-8 grid-rows-8 gap-1.5">
+          {/* 8×8 Recessed Cargo Socket Fittings Grid */}
+          <div className="relative z-10 w-full h-full grid grid-cols-8 grid-rows-8 gap-1.5">
             {grid.map((row, rIdx) =>
               row.map((cell, cIdx) => {
                 const coordKey = `${rIdx},${cIdx}`;
@@ -1658,7 +1682,11 @@ export default function App() {
                     key={coordKey}
                     type="button"
                     onPointerEnter={() => {
-                      if (draggingIndex === null && selectedPieceIndex !== null && activePiece) {
+                      if (
+                        draggingIndex === null &&
+                        selectedPieceIndex !== null &&
+                        activePiece
+                      ) {
                         const valid = canPlacePieceAt(grid, activePiece.matrix, rIdx, cIdx);
                         const { clearedRows, clearedCols } = valid
                           ? getLinesClearedByPlacement(grid, activePiece.matrix, rIdx, cIdx)
@@ -1684,25 +1712,32 @@ export default function App() {
                         commitPiecePlacement(selectedPieceIndex, rIdx, cIdx);
                       }
                     }}
-                    className={`relative w-full h-full rounded-md transition-colors duration-100 flex items-center justify-center ${
+                    className={`relative w-full h-full rounded-md transition-colors duration-100 flex items-center justify-center shadow-[inset_0_2px_4px_rgba(0,0,0,0.75)] ${
                       cell.occupied
                         ? 'bg-slate-900'
                         : isGhostCell && hoverPlacement?.isValid
-                        ? 'bg-emerald-500/20 ring-2 ring-emerald-400'
+                        ? 'bg-emerald-500/25 ring-2 ring-emerald-400'
                         : isGhostCell && !hoverPlacement?.isValid
                         ? 'bg-rose-500/25 ring-1 ring-rose-400'
                         : isFTUETargetCell
                         ? 'bg-emerald-500/20 ring-2 ring-emerald-400 animate-pulse'
                         : isNearMissSocket
                         ? 'bg-amber-500/25 ring-2 ring-amber-400 animate-pulse-fast'
-                        : 'bg-[#0F172A]/90 hover:bg-slate-900 border border-slate-800/80'
+                        : 'bg-[#0B111E]/95 hover:bg-slate-900 border border-slate-800/90'
                     }`}
-                    aria-label={`Row ${rIdx + 1} Column ${cIdx + 1}`}
+                    aria-label={`Deck Socket Row ${rIdx + 1} Column ${cIdx + 1}`}
                   >
+                    {/* Subtle Corner Socket Pins on Empty Cells */}
+                    {!cell.occupied && !isGhostCell && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-800/80 pointer-events-none" />
+                    )}
+
                     {cell.occupied && cell.colorId && cell.ribStyle && (
                       <div
                         className={
-                          cell.justSnapped ? 'w-full h-full animate-bolt-snap' : 'w-full h-full'
+                          cell.justSnapped
+                            ? 'w-full h-full animate-bolt-snap'
+                            : 'w-full h-full'
                         }
                       >
                         <CargoTileSVG
@@ -1732,20 +1767,45 @@ export default function App() {
         </div>
       </main>
 
-      {/* CLEAN BOTTOM DOCK: 3 (OR 4) BLOCK SLOTS + COMPACT BOOSTERS */}
-      <footer className="relative z-30 w-full max-w-md mx-auto px-4 pb-4 pt-1 space-y-2.5">
+      {/* BOTTOM CONTAINER DOCK: "NEXT SHIPMENT" + 3 LOADING DOCK BAYS + DOCK EQUIPMENT */}
+      <footer className="relative z-30 w-full max-w-md mx-auto px-4 pb-3 pt-1 space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <span className="font-display text-sm tracking-widest text-amber-300/90">
+            NEXT SHIPMENT
+          </span>
+          <span className="text-[10px] font-mono-tabular text-slate-400">
+            BERTH BAYS 1–{hasExtraTraySlot ? '4' : '3'}
+          </span>
+        </div>
+
         <div
           className={`grid ${
             hasExtraTraySlot ? 'grid-cols-4' : 'grid-cols-3'
-          } gap-2.5 bg-[#161F30] border border-slate-800 p-2.5 rounded-2xl`}
+          } gap-2.5 bg-[#151E2E] border-2 border-slate-700/90 p-2.5 rounded-2xl shadow-xl`}
         >
           {dockPieces.map((piece, idx) => {
             if (!piece) {
+              // Empty loading dock bay with swinging crane hook animation
               return (
                 <div
                   key={`empty_${idx}`}
-                  className="h-24 rounded-xl bg-slate-950/30 border border-slate-800/40"
-                />
+                  className="relative h-24 rounded-xl bg-slate-950/60 border border-dashed border-slate-700/70 flex flex-col items-center justify-center overflow-hidden"
+                >
+                  <svg
+                    viewBox="0 0 40 48"
+                    className="w-7 h-9 text-slate-600 animate-crane-hook"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <line x1="20" y1="0" x2="20" y2="22" />
+                    <rect x="15" y="22" width="10" height="6" rx="1" />
+                    <path d="M20 28 L20 35 C20 40 27 40 27 35" />
+                  </svg>
+                  <span className="text-[9px] font-mono-tabular uppercase text-slate-600 mt-0.5">
+                    BAY {idx + 1} LOADED
+                  </span>
+                </div>
               );
             }
 
@@ -1762,12 +1822,18 @@ export default function App() {
                 key={piece.id}
                 onPointerDown={(e) => {
                   e.preventDefault();
+                  soundEngine.startHarborAmbience();
                   soundEngine.playPickup();
+                  if (!hasShownFirstDragTooltip && ftueStep === 'DONE') {
+                    setHasShownFirstDragTooltip(true);
+                    setShowDragTooltipBanner(true);
+                  }
                   setSelectedPieceIndex(idx);
                   setDraggingIndex(idx);
                   setDragPointerPos({ x: e.clientX, y: e.clientY });
                 }}
                 onClick={() => {
+                  soundEngine.startHarborAmbience();
                   soundEngine.playPickup();
                   setSelectedPieceIndex(selectedPieceIndex === idx ? null : idx);
                 }}
@@ -1779,10 +1845,14 @@ export default function App() {
                     : piece.isCustomRescuePiece
                     ? 'bg-emerald-950/40 border-emerald-400'
                     : piece.canFitOnBoard
-                    ? 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                    ? 'bg-slate-900/85 border-slate-700/80 hover:border-amber-400/50'
                     : 'bg-slate-900/40 border-slate-800/50 opacity-45'
                 }`}
               >
+                <span className="absolute top-1 left-1.5 text-[9px] font-mono-tabular text-slate-500">
+                  BAY {idx + 1}
+                </span>
+
                 <div className={isBeingDragged ? 'opacity-25' : 'opacity-100'}>
                   <div
                     className="grid gap-0.5"
@@ -1814,21 +1884,23 @@ export default function App() {
           })}
         </div>
 
-        {/* Compact Bottom Utility Boosters (Hidden during 3-step FTUE so player focuses on dragging) */}
+        {/* DOCK EQUIPMENT BAR (Hidden during Captain's Briefing) */}
         {!isTutorialActive && (
           <div className="grid grid-cols-3 gap-2">
             <button
+              type="button"
               onClick={handleRotateBooster}
-              className="py-2.5 px-2.5 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+              className="py-2 px-2 bg-[#151E2E] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>Rotate</span>
+              <span>Rotator</span>
               <span className="font-mono-tabular text-amber-400 font-bold">
-                {rotateCharges > 0 ? `(${rotateCharges})` : '(10 Cr)'}
+                {rotateCharges > 0 ? `(${rotateCharges})` : '(10 HC)'}
               </span>
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 if (creditState.balance >= CREDIT_COSTS.CLEAR_3X3_CENTER) {
                   if (
@@ -1843,23 +1915,28 @@ export default function App() {
                   handleRequestRewardedAd('CRANE_3X3_AIRLIFT', 'booster');
                 }
               }}
-              className="py-2.5 px-2.5 bg-[#161F30] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-cyan-300 transition-colors cursor-pointer"
+              className="py-2 px-2 bg-[#151E2E] hover:bg-slate-800 border border-slate-700 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold text-cyan-300 transition-colors cursor-pointer"
             >
               <Wrench className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span>3×3 ({CREDIT_COSTS.CLEAR_3X3_CENTER} Cr)</span>
+              <span>Deck Crane ({CREDIT_COSTS.CLEAR_3X3_CENTER} HC)</span>
             </button>
 
             <button
+              type="button"
               onClick={handleExtraTraySlotBooster}
               disabled={hasExtraTraySlot}
-              className={`py-2.5 px-2.5 border rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
+              className={`py-2 px-2 border rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors ${
                 hasExtraTraySlot
                   ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-400 cursor-default'
-                  : 'bg-[#161F30] hover:bg-slate-800 border-slate-700 text-emerald-300 cursor-pointer'
+                  : 'bg-[#151E2E] hover:bg-slate-800 border-slate-700 text-emerald-300 cursor-pointer'
               }`}
             >
               <PlusSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>{hasExtraTraySlot ? '4 Slots' : `+Slot (${CREDIT_COSTS.EXTRA_TRAY_SLOT} Cr)`}</span>
+              <span>
+                {hasExtraTraySlot
+                  ? '4 Berths'
+                  : `+Berth (${CREDIT_COSTS.EXTRA_TRAY_SLOT} HC)`}
+              </span>
             </button>
           </div>
         )}
@@ -1898,52 +1975,21 @@ export default function App() {
         </div>
       )}
 
-      {/* PAUSE MODAL */}
-      {gameState === 'PAUSED' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80">
-          <div className="w-full max-w-xs bg-[#141C2B] border border-slate-700 rounded-2xl p-6 space-y-4 text-center shadow-2xl">
-            <h2 className="font-display text-2xl font-bold text-white tracking-wide">
-              PAUSED
-            </h2>
-            <div className="space-y-2.5">
-              <button
-                onClick={() => setGameState('PLAYING')}
-                className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm cursor-pointer"
-              >
-                Resume
-              </button>
-
-              {gameMode === 'MANIFEST_CAMPAIGN' && (
-                <button
-                  onClick={handleSkipLevelBooster}
-                  className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <FastForward className="w-3.5 h-3.5" />
-                  <span>Skip Level ({CREDIT_COSTS.SKIP_LEVEL} Credits)</span>
-                </button>
-              )}
-
-              <button
-                onClick={() => startNewSession(gameMode, levelIndex)}
-                className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold rounded-xl text-xs cursor-pointer"
-              >
-                Restart
-              </button>
-              <button
-                onClick={() => setGameState('TITLE_MENU')}
-                className="w-full py-2 text-slate-400 hover:text-white text-xs cursor-pointer"
-              >
-                Home
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* SECTION 13 — BRIDGE CONTROLS (SettingsModal) */}
+      {showBridgeControls && (
+        <SettingsModal
+          isInGameplay={true}
+          onGoPortAuthority={() => setGameState('TITLE_MENU')}
+          onReloadCargo={() => startNewSession(gameMode, levelIndex)}
+          onClose={() => setShowBridgeControls(false)}
+        />
       )}
 
-      {/* NEAR-MISS CLIFFHANGER REVIVAL MODAL */}
+      {/* SECTION 7 — PORT OVERLOADED NEAR-MISS REVIVAL MODAL */}
       {gameState === 'NEAR_MISS_REVIVAL' && nearMissAnalysis && (
         <NearMissRevivalModal
           analysis={nearMissAnalysis}
+          grid={grid}
           creditBalance={creditState.balance}
           onStartRewardAd={(rewardType) => {
             handleRequestRewardedAd(rewardType, 'revival');
@@ -1967,7 +2013,7 @@ export default function App() {
         />
       )}
 
-      {/* 5-SECOND INTERACTIVE SIMULATED REWARD AD OVERLAY */}
+      {/* 5-SECOND TITAN ELECTRO-CLAMP PORT SPONSOR BROADCAST */}
       {gameState === 'REWARD_AD_PLAYER' && (
         <SimulatedRewardAdModal
           rewardType={pendingAdReward}
@@ -1979,7 +2025,7 @@ export default function App() {
         />
       )}
 
-      {/* PART 5 — INTERSTITIAL AD OVERLAY (Every 3rd Level Completion Only) */}
+      {/* INTERSTITIAL SPONSOR BROADCAST (Every 3rd Port Cleared Only) */}
       {gameState === 'INTERSTITIAL_AD_PLAYER' && (
         <SimulatedRewardAdModal
           rewardType="PRECISION_FIT_SWAP"
@@ -1994,71 +2040,43 @@ export default function App() {
         />
       )}
 
-      {/* LEVEL COMPLETE / DAILY CHALLENGE COMPLETE MODAL */}
+      {/* SECTION 6 — LEVEL COMPLETE MODAL (MANIFEST CLEARED!) */}
       {gameState === 'ROUND_SUMMARY' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85">
-          <div className="w-full max-w-sm bg-[#141C2B] border border-emerald-500/50 rounded-2xl p-6 space-y-5 text-center shadow-2xl">
-            <div className="flex flex-col items-center gap-2">
-              <Trophy className="w-10 h-10 text-amber-400" />
-              <h2 className="font-display text-3xl font-bold text-white">
-                {gameMode === 'DAILY_CHALLENGE'
-                  ? 'DAILY MANIFEST CLEARED!'
-                  : 'LEVEL CLEARED!'}
-              </h2>
-              <div className="text-xs font-mono-tabular text-emerald-400 font-bold">
-                {gameMode === 'DAILY_CHALLENGE'
-                  ? `+${DAILY_CHALLENGE_CREDIT_REWARD} CREDITS & DAILY BADGE EARNED`
-                  : 'CREDITS DEPOSITED TO FLEET ACCOUNT'}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 font-mono-tabular">
-              <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-400">Score</div>
-                <div className="text-lg font-bold text-white mt-0.5">
-                  {score.toLocaleString()}
-                </div>
-              </div>
-              <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-400">Best Combo</div>
-                <div className="text-lg font-bold text-amber-400 mt-0.5">
-                  ×{Math.max(1, bestCombo)}
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={handleProceedToNextLevel}
-              className="w-full py-3.5 px-4 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>
-                {gameMode === 'DAILY_CHALLENGE' ? 'Return to Harbor' : 'Next Level'}
-              </span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
+        <LevelCompleteModal
+          portNumber={currentLevel ? currentLevel.levelNumber : levelIndex + 1}
+          cargoTonnage={score}
+          targetTonnage={currentLevel ? currentLevel.targetScore : 5000}
+          anchorsEarned={lastClearedAnchors}
+          runStats={portRunStats}
+          consecutiveVoyages={Math.max(1, streakState.currentStreak)}
+          isDailyManifest={gameMode === 'DAILY_CHALLENGE'}
+          onNextPort={handleProceedToNextPort}
+          onOpenPortMap={() => setGameState('PORT_MAP')}
+        />
       )}
 
-      {/* GAME OVER MODAL */}
+      {/* SECTION 7 — PORT OVERLOADED FINAL SUMMARY */}
       {gameState === 'GAME_OVER' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85">
-          <div className="w-full max-w-sm bg-[#141C2B] border border-slate-700 rounded-2xl p-6 space-y-5 text-center shadow-2xl">
-            <h2 className="font-display text-3xl font-bold text-white">
-              NO MORE MOVES
-            </h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/90">
+          <div className="w-full max-w-sm bg-[#141C2B] border-2 border-rose-500/70 rounded-2xl p-6 space-y-5 text-center shadow-2xl">
+            <div className="flex items-center justify-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-rose-500 animate-ping" />
+              <h2 className="font-display text-3xl font-bold text-white tracking-wider">
+                PORT OVERLOADED
+              </h2>
+            </div>
 
             <div className="grid grid-cols-2 gap-3 font-mono-tabular">
               <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-400">Score</div>
+                <div className="text-xs text-slate-400">Cargo Tonnage</div>
                 <div className="text-xl font-bold text-white mt-1">
-                  {score.toLocaleString()}
+                  {score.toLocaleString()} TONS
                 </div>
               </div>
               <div className="p-3.5 bg-slate-900 border border-slate-800 rounded-xl">
-                <div className="text-xs text-slate-400">Best Score</div>
+                <div className="text-xs text-slate-400">Peak Tonnage</div>
                 <div className="text-xl font-bold text-amber-400 mt-1">
-                  {highScore.toLocaleString()}
+                  {highScore.toLocaleString()} TONS
                 </div>
               </div>
             </div>
@@ -2066,36 +2084,41 @@ export default function App() {
             <div className="space-y-2.5">
               {gameMode !== 'DAILY_CHALLENGE' && (
                 <button
+                  type="button"
                   onClick={() => startNewSession(gameMode, levelIndex)}
-                  className="w-full py-3.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 px-4 bg-amber-500 hover:bg-amber-400 text-slate-950 font-display text-xl font-bold tracking-wider rounded-xl flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Play Again</span>
+                  <span>RE-LOAD CARGO</span>
                 </button>
               )}
 
               {gameMode === 'MANIFEST_CAMPAIGN' && (
                 <button
+                  type="button"
                   onClick={handleSkipLevelBooster}
                   className="w-full py-3 px-4 bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-300 font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <FastForward className="w-3.5 h-3.5" />
-                  <span>Skip This Level ({CREDIT_COSTS.SKIP_LEVEL} Credits)</span>
+                  <span>
+                    Emergency Port Bypass ({CREDIT_COSTS.SKIP_LEVEL} HC ⚓)
+                  </span>
                 </button>
               )}
 
               <button
+                type="button"
                 onClick={() => setGameState('TITLE_MENU')}
-                className="w-full py-2.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
               >
-                Back to Title
+                ABANDON PORT · Return to Port Authority
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* STORE MODAL (In-Game Access) */}
+      {/* HARBOR SUPPLY DEPOT (In-Game Access) */}
       {showStoreModal && (
         <StoreModal
           creditState={creditState}
@@ -2120,7 +2143,7 @@ export default function App() {
         />
       )}
 
-      {/* CAPTAIN RANK-UP CELEBRATION MODAL */}
+      {/* SECTION 10 — CAPTAIN'S RANK PROMOTION OVERLAY */}
       {rankUpCelebrationTitle && (
         <RankUpCelebrationModal
           newTitle={rankUpCelebrationTitle}
@@ -2129,12 +2152,20 @@ export default function App() {
         />
       )}
 
-      {/* '?' SCORING & LEVEL TARGETS GUIDE MODAL */}
+      {/* '?' CARGO TONNAGE & PORT TARGETS GUIDE MODAL */}
       {showScoringGuideModal && (
         <ScoringGuideModal
           currentLevelNumber={currentLevel?.levelNumber}
           currentTargetScore={currentLevel?.targetScore}
           onClose={() => setShowScoringGuideModal(false)}
+        />
+      )}
+
+      {/* SECTION 15 — PUSH NOTIFICATION PERMISSION MODAL (Earned After 1st Port Cleared) */}
+      {showNotificationPrompt && (
+        <NotificationPermissionModal
+          currentStreak={streakState.currentStreak}
+          onClose={() => setShowNotificationPrompt(false)}
         />
       )}
     </div>

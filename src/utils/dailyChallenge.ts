@@ -1,4 +1,4 @@
-// Part 2B — Daily Challenge & Weekly Leaderboard System
+// Section 8 — Daily Manifest & Weekly Harbor League System
 import { CargoColorId, CargoPiece, GridCell, RibStyle } from '../types/game';
 import {
   canPieceFitAnywhere,
@@ -16,14 +16,11 @@ export function hashCode(str: string): number {
   for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i);
     hash = (hash << 5) - hash + char;
-    hash |= 0; // Convert to 32bit integer
+    hash |= 0;
   }
   return Math.abs(hash) || 123456789;
 }
 
-/**
- * Deterministic PRNG (Mulberry32) seeded by date hash.
- */
 export function createSeededRNG(seed: number): () => number {
   let a = seed >>> 0;
   return function () {
@@ -32,6 +29,21 @@ export function createSeededRNG(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+export function getDailyManifestNumber(dateStr: string = getTodayISO()): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const startOfYear = Date.UTC(y, 0, 0);
+  const current = Date.UTC(y, m - 1, d);
+  const dayOfYear = Math.floor((current - startOfYear) / (1000 * 60 * 60 * 24));
+  return Math.max(1, dayOfYear);
+}
+
+export function getISOWeekNumber(): number {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), 0, 1);
+  const days = Math.floor((now.getTime() - start.getTime()) / (24 * 60 * 60 * 1000));
+  return Math.max(1, Math.ceil((days + start.getDay() + 1) / 7));
 }
 
 export function getDailyChallengeStorageKey(dateStr: string = getTodayISO()): string {
@@ -86,10 +98,6 @@ export function saveTodayDailyChallengeStatus(
   return updated;
 }
 
-/**
- * Generates a deterministic starting 8x8 board and deterministic 3-piece tray
- * derived from today's calendar date string YYYY-MM-DD.
- */
 export function generateDeterministicDailyBoard(dateStr: string = getTodayISO()): {
   grid: GridCell[][];
   initialTray: CargoPiece[];
@@ -101,7 +109,6 @@ export function generateDeterministicDailyBoard(dateStr: string = getTodayISO())
   const colors: CargoColorId[] = ['CYAN', 'AMBER', 'RUST', 'EMERALD', 'VIOLET', 'TITANIUM'];
   const ribs: RibStyle[] = ['CORRUGATED', 'TANK', 'BATTERY', 'HAZARD', 'TITANIUM'];
 
-  // Place 10 deterministic pre-bolted cargo blocks so today's puzzle feels handcrafted
   let placed = 0;
   let attempts = 0;
   while (placed < 10 && attempts < 100) {
@@ -110,7 +117,6 @@ export function generateDeterministicDailyBoard(dateStr: string = getTodayISO())
     const c = Math.floor(rng() * GRID_SIZE);
     if (grid[r][c].occupied) continue;
 
-    // Keep rows and columns from starting more than half full
     const rowOcc = grid[r].filter((cell) => cell.occupied).length;
     if (rowOcc >= 4) continue;
 
@@ -132,9 +138,6 @@ export function generateDeterministicDailyBoard(dateStr: string = getTodayISO())
   return { grid, initialTray };
 }
 
-/**
- * Generates a deterministic 3-piece tray for tray #N of today's daily challenge.
- */
 export function generateDeterministicDailyTray(
   grid: GridCell[][],
   dateStr: string = getTodayISO(),
@@ -159,7 +162,7 @@ export function generateDeterministicDailyTray(
 }
 
 // ============================================================================
-// Weekly Leaderboard (Local v1 + Sunday 18:00 Local Notification Reminder)
+// Weekly Harbor League (Local v1 + Scheduled Notifications)
 // ============================================================================
 
 const WEEKLY_STORAGE_KEY = 'cargo_weekly_leaderboard';
@@ -167,6 +170,7 @@ const WEEKLY_STORAGE_KEY = 'cargo_weekly_leaderboard';
 export interface WeeklyLeaderboardState {
   weekStartISO: string; // Monday YYYY-MM-DD
   weeklyLinesCleared: number;
+  weeklyTonnage: number;
   bestSingleRunScore: number;
   notificationScheduledForWeek: boolean;
 }
@@ -176,15 +180,13 @@ export interface LeaderboardRow {
   captainName: string;
   rankTitle: string;
   linesCleared: number;
+  tonnageThisWeek: number;
   isPlayer: boolean;
 }
 
-/**
- * Returns the Monday (00:00 local time) ISO string for the current week.
- */
 export function getCurrentMondayISO(): string {
   const now = new Date();
-  const day = now.getDay(); // 0 is Sunday, 1 is Monday
+  const day = now.getDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
   const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMonday);
   const y = monday.getFullYear();
@@ -199,9 +201,14 @@ export function getWeeklyLeaderboardState(): WeeklyLeaderboardState {
     const raw = localStorage.getItem(WEEKLY_STORAGE_KEY);
     if (raw) {
       const parsed: WeeklyLeaderboardState = JSON.parse(raw);
-      // Reset every Monday 00:00 local time
       if (parsed.weekStartISO === currentMonday) {
-        return parsed;
+        return {
+          ...parsed,
+          weeklyTonnage:
+            typeof parsed.weeklyTonnage === 'number'
+              ? parsed.weeklyTonnage
+              : parsed.weeklyLinesCleared * 240,
+        };
       }
     }
   } catch {
@@ -211,6 +218,7 @@ export function getWeeklyLeaderboardState(): WeeklyLeaderboardState {
   const fresh: WeeklyLeaderboardState = {
     weekStartISO: currentMonday,
     weeklyLinesCleared: 0,
+    weeklyTonnage: 0,
     bestSingleRunScore: 0,
     notificationScheduledForWeek: false,
   };
@@ -222,12 +230,16 @@ export function getWeeklyLeaderboardState(): WeeklyLeaderboardState {
   return fresh;
 }
 
-export function addWeeklyLinesCleared(lines: number, runScore: number = 0): WeeklyLeaderboardState {
+export function addWeeklyLinesCleared(
+  lines: number,
+  tonnageDelta: number = 0
+): WeeklyLeaderboardState {
   const current = getWeeklyLeaderboardState();
   const updated: WeeklyLeaderboardState = {
     ...current,
     weeklyLinesCleared: current.weeklyLinesCleared + Math.max(0, lines),
-    bestSingleRunScore: Math.max(current.bestSingleRunScore, runScore),
+    weeklyTonnage: current.weeklyTonnage + Math.max(0, tonnageDelta),
+    bestSingleRunScore: Math.max(current.bestSingleRunScore, tonnageDelta),
   };
   try {
     localStorage.setItem(WEEKLY_STORAGE_KEY, JSON.stringify(updated));
@@ -237,29 +249,59 @@ export function addWeeklyLinesCleared(lines: number, runScore: number = 0): Week
   return updated;
 }
 
-/**
- * Builds the Weekly Leaderboard table with the player's own score
- * and harbor division rivals (placeholder rows for future v2 server scores).
- */
 export function getWeeklyLeaderboardRows(playerRankTitle: string): LeaderboardRow[] {
   const state = getWeeklyLeaderboardState();
-  const rivals: Array<{ captainName: string; rankTitle: string; linesCleared: number }> = [
-    { captainName: 'Capt. Vance (Rotterdam)', rankTitle: 'Harbor Master', linesCleared: 142 },
-    { captainName: 'Chief Lin (Singapore)', rankTitle: 'Port Captain', linesCleared: 118 },
-    { captainName: 'Bosun Kael (Hamburg)', rankTitle: 'Freight Chief', linesCleared: 86 },
-    { captainName: 'Mate Sato (Yokohama)', rankTitle: 'Stevedore', linesCleared: 54 },
-    { captainName: 'Deckhand Reyes (Santos)', rankTitle: 'Deckhand', linesCleared: 28 },
+  const rivals: Array<{
+    captainName: string;
+    rankTitle: string;
+    linesCleared: number;
+    tonnageThisWeek: number;
+  }> = [
+    {
+      captainName: 'Captain Vance (Rotterdam)',
+      rankTitle: 'Harbor Master',
+      linesCleared: 142,
+      tonnageThisWeek: 34200,
+    },
+    {
+      captainName: 'Captain Lin (Singapore)',
+      rankTitle: 'Port Captain',
+      linesCleared: 118,
+      tonnageThisWeek: 24800,
+    },
+    {
+      captainName: 'Captain Kael (Hamburg)',
+      rankTitle: 'Freight Chief',
+      linesCleared: 86,
+      tonnageThisWeek: 15400,
+    },
+    {
+      captainName: 'Captain Sato (Yokohama)',
+      rankTitle: 'Stevedore',
+      linesCleared: 54,
+      tonnageThisWeek: 9200,
+    },
+    {
+      captainName: 'Captain Reyes (Santos)',
+      rankTitle: 'Deckhand',
+      linesCleared: 28,
+      tonnageThisWeek: 4600,
+    },
   ];
+
+  const playerTonnage =
+    state.weeklyTonnage > 0 ? state.weeklyTonnage : state.weeklyLinesCleared * 240;
 
   const combined = [
     ...rivals.map((r) => ({ ...r, isPlayer: false })),
     {
-      captainName: 'YOU (Captain)',
+      captainName: 'Captain Solanki (You)',
       rankTitle: playerRankTitle,
       linesCleared: state.weeklyLinesCleared,
+      tonnageThisWeek: playerTonnage,
       isPlayer: true,
     },
-  ].sort((a, b) => b.linesCleared - a.linesCleared);
+  ].sort((a, b) => b.tonnageThisWeek - a.tonnageThisWeek);
 
   return combined.map((entry, idx) => ({
     rank: idx + 1,
@@ -267,17 +309,12 @@ export function getWeeklyLeaderboardRows(playerRankTitle: string): LeaderboardRo
   }));
 }
 
-/**
- * Schedules a local notification at Sunday 18:00:
- * "You're in the Top 3 this week — defend your rank!"
- * Uses Capacitor Local Notifications plugin on Android or Web Notification API fallback.
- */
 export async function scheduleSundayRankReminder(): Promise<boolean> {
   const state = getWeeklyLeaderboardState();
   if (state.notificationScheduledForWeek) return true;
 
   const now = new Date();
-  const day = now.getDay(); // 0 = Sunday
+  const day = now.getDay();
   const daysUntilSunday = day === 0 ? 0 : 7 - day;
   const sunday18 = new Date(
     now.getFullYear(),
@@ -316,8 +353,8 @@ export async function scheduleSundayRankReminder(): Promise<boolean> {
         notifications: [
           {
             id: 7001,
-            title: 'Cargo Gridlock — Weekly League',
-            body: "You're in the Top 3 this week — defend your rank!",
+            title: 'Cargo Gridlock — Harbor League',
+            body: "You're in the Top 3 this week — defend your Captain's Rank!",
             schedule: { at: sunday18 },
           },
         ],

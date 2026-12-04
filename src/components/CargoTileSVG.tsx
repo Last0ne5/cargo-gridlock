@@ -72,18 +72,23 @@ const COLOR_MAP: Record<CargoColorId, TilePalette> = {
   },
 };
 
-function resolvePalette(colorId: CargoColorId, skinId: ContainerSkinId): TilePalette {
-  if (skinId === 'GOLD_MANIFEST') {
+function resolvePalette(
+  colorId: CargoColorId,
+  skinId: ContainerSkinId,
+  isAnchorCrate: boolean
+): TilePalette {
+  // Section 4: Gold Anchor Crates always render as a golden ISO container with anchor stencilled on the side
+  if (isAnchorCrate || skinId === 'skin_gold') {
     return {
       base: '#D97706',
       border: '#FDE047',
       ribDark: '#92400E',
       ribLight: '#FEF08A',
       cornerMetal: '#FEF9C3',
-      glow: 'rgba(250, 204, 21, 0.6)',
+      glow: 'rgba(250, 204, 21, 0.65)',
     };
   }
-  if (skinId === 'ARCTIC_FREEZE') {
+  if (skinId === 'skin_arctic') {
     return {
       base: '#0369A1',
       border: '#67E8F9',
@@ -93,7 +98,7 @@ function resolvePalette(colorId: CargoColorId, skinId: ContainerSkinId): TilePal
       glow: 'rgba(103, 232, 249, 0.55)',
     };
   }
-  if (skinId === 'RUST_BUCKET') {
+  if (skinId === 'skin_rust') {
     return {
       base: '#9A3412',
       border: '#FB923C',
@@ -103,33 +108,64 @@ function resolvePalette(colorId: CargoColorId, skinId: ContainerSkinId): TilePal
       glow: 'rgba(251, 146, 60, 0.45)',
     };
   }
+  if (skinId === 'skin_hazmat') {
+    return {
+      base: '#CA8A04',
+      border: '#FACC15',
+      ribDark: '#713F12',
+      ribLight: '#FEF08A',
+      cornerMetal: '#1E293B',
+      glow: 'rgba(250, 204, 21, 0.5)',
+    };
+  }
+  if (skinId === 'skin_titanium') {
+    return {
+      base: '#334155',
+      border: '#CBD5E1',
+      ribDark: '#1E293B',
+      ribLight: '#F1F5F9',
+      cornerMetal: '#38BDF8',
+      glow: 'rgba(148, 163, 184, 0.55)',
+    };
+  }
   return COLOR_MAP[colorId] || COLOR_MAP.CYAN;
 }
 
 export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
   colorId,
   ribStyle,
-  skinId = 'STANDARD_FLEET',
+  skinId = 'skin_default',
   isAnchorCrate = false,
   isTelegraphClear = false,
   isGhostPreview = false,
   isNearMissHighlight = false,
   sizeClass = 'w-full h-full',
 }) => {
-  const palette = resolvePalette(colorId, skinId);
+  const palette = resolvePalette(colorId, skinId, isAnchorCrate);
+  const effectiveRibStyle: RibStyle =
+    skinId === 'skin_hazmat'
+      ? 'HAZARD'
+      : skinId === 'skin_titanium'
+      ? 'TITANIUM'
+      : ribStyle;
 
   return (
     <div
       className={`relative ${sizeClass} select-none transition-transform duration-150 ${
         isGhostPreview ? 'opacity-65 scale-95' : 'opacity-100'
-      }`}
+      } ${isAnchorCrate ? 'animate-pulse' : ''}`}
+      style={
+        isAnchorCrate
+          ? { filter: 'drop-shadow(0 0 6px rgba(251, 191, 36, 0.45))' }
+          : undefined
+      }
     >
       <svg
         viewBox="0 0 48 48"
         className="w-full h-full block overflow-visible"
         xmlns="http://www.w3.org/2000/svg"
       >
-        {/* Outer machined container frame */}
+        {/* Outer machined ISO container frame */}
         <rect
           x="1.5"
           y="1.5"
@@ -140,11 +176,11 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
           stroke={
             isTelegraphClear
               ? '#34D399'
-              : isNearMissHighlight
+              : isNearMissHighlight || isAnchorCrate
               ? '#FACC15'
               : palette.border
           }
-          strokeWidth={isTelegraphClear || isNearMissHighlight ? '2.5' : '1.5'}
+          strokeWidth={isTelegraphClear || isNearMissHighlight || isAnchorCrate ? '2.5' : '1.5'}
         />
 
         {/* Inner recessed industrial bay plate */}
@@ -158,7 +194,7 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
         />
 
         {/* Surface Rib Architecture by RibStyle */}
-        {ribStyle === 'CORRUGATED' && (
+        {effectiveRibStyle === 'CORRUGATED' && (
           <g opacity="0.88">
             <rect x="8" y="9" width="32" height="4" rx="1" fill={palette.base} />
             <rect x="8" y="9" width="32" height="1.2" fill={palette.ribLight} opacity="0.45" />
@@ -171,7 +207,7 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
           </g>
         )}
 
-        {ribStyle === 'TANK' && (
+        {effectiveRibStyle === 'TANK' && (
           <g>
             <circle
               cx="24"
@@ -182,7 +218,14 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
               strokeWidth="1.5"
               strokeOpacity="0.65"
             />
-            <circle cx="24" cy="24" r="6" fill={palette.ribDark} stroke={palette.border} strokeWidth="1.2" />
+            <circle
+              cx="24"
+              cy="24"
+              r="6"
+              fill={palette.ribDark}
+              stroke={palette.border}
+              strokeWidth="1.2"
+            />
             <line x1="11" y1="24" x2="18" y2="24" stroke={palette.ribLight} strokeWidth="1.5" />
             <line x1="30" y1="24" x2="37" y2="24" stroke={palette.ribLight} strokeWidth="1.5" />
             <line x1="24" y1="11" x2="24" y2="18" stroke={palette.ribLight} strokeWidth="1.5" />
@@ -190,7 +233,7 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
           </g>
         )}
 
-        {ribStyle === 'BATTERY' && (
+        {effectiveRibStyle === 'BATTERY' && (
           <g>
             <rect x="9" y="9" width="8" height="30" rx="1.5" fill={palette.base} />
             <rect x="20" y="9" width="8" height="30" rx="1.5" fill={palette.base} />
@@ -201,7 +244,7 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
           </g>
         )}
 
-        {ribStyle === 'HAZARD' && (
+        {effectiveRibStyle === 'HAZARD' && (
           <g>
             <rect x="8" y="8" width="32" height="32" rx="2" fill={palette.base} />
             <path
@@ -223,7 +266,7 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
           </g>
         )}
 
-        {ribStyle === 'TITANIUM' && (
+        {effectiveRibStyle === 'TITANIUM' && (
           <g>
             <rect
               x="10"
@@ -257,21 +300,32 @@ export const CargoTileSVG: React.FC<CargoTileSVGProps> = ({
           <circle cx="42.5" cy="42.5" r="1.6" fill="#0F172A" />
         </g>
 
-        {/* Pre-bolted Manifest Anchor Crate Hex Badge */}
+        {/* Gold Anchor Crate Stencilled Maritime Anchor Emblem */}
         {isAnchorCrate && (
           <g>
-            <polygon
-              points="24,13 33.5,18.5 33.5,29.5 24,35 14.5,29.5 14.5,18.5"
-              fill="#F59E0B"
-              stroke="#FEF3C7"
+            <circle
+              cx="24"
+              cy="24"
+              r="11.5"
+              fill="#78350F"
+              stroke="#FDE047"
               strokeWidth="1.8"
             />
-            <circle cx="24" cy="24" r="4.2" fill="#0F172A" />
-            <circle cx="24" cy="24" r="1.8" fill="#FDE68A" />
+            {/* Stencilled Anchor Icon */}
+            <circle cx="24" cy="17.2" r="2" fill="none" stroke="#FEF08A" strokeWidth="1.8" />
+            <line x1="24" y1="19.2" x2="24" y2="30.5" stroke="#FEF08A" strokeWidth="2" strokeLinecap="round" />
+            <line x1="20.5" y1="22.2" x2="27.5" y2="22.2" stroke="#FEF08A" strokeWidth="1.8" strokeLinecap="round" />
+            <path
+              d="M18.2 26.5 C18.2 30.2 21 31.5 24 31.5 C27 31.5 29.8 30.2 29.8 26.5"
+              fill="none"
+              stroke="#FEF08A"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
           </g>
         )}
 
-        {/* Telegraph Line-Clear Emerald Lock Overlay */}
+        {/* Telegraph Shipment Dispatch Emerald Lock Overlay */}
         {isTelegraphClear && (
           <g>
             <rect

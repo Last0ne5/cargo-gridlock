@@ -1,8 +1,8 @@
-// Part 1 — Interactive 3-Step First-Time User Experience (FTUE) Tutorial with Scoring Guide
+// Section 1 & Part 1 — Captain's Briefing (FTUETutorialOverlay.tsx)
 import React from 'react';
 import { CargoPiece, GridCell } from '../types/game';
 import { CARGO_TEMPLATES, createEmptyGrid } from '../utils/nearMissDirector';
-import { CheckCircle2, Hand, Trophy, Zap } from 'lucide-react';
+import { Anchor, CheckCircle2, Hand, Zap } from 'lucide-react';
 
 export type FTUEStep = 1 | 2 | 3 | 'CELEBRATION' | 'DONE';
 
@@ -24,10 +24,6 @@ export function markFTUEComplete(): void {
   }
 }
 
-/**
- * Step 1 Hardcoded Board State:
- * Clean deck with two flank containers and a 2x2 Quad Ballast Tank ready in Slot 0.
- */
 export function createFTUEStep1State(): {
   grid: GridCell[][];
   dockPieces: Array<CargoPiece | null>;
@@ -65,11 +61,6 @@ export function createFTUEStep1State(): {
   };
 }
 
-/**
- * Step 2 & Step 3 Hardcoded Board State:
- * Row 4 has 5 occupied sockets (cols 0,1,2 and 6,7) leaving a 1×3 cavity at (row 4, cols 3..5).
- * Dock Slot 0 holds a 1×3 TEU Steel Container H (`BEAM_1X3_H`).
- */
 export function createFTUEStep2State(): {
   grid: GridCell[][];
   dockPieces: Array<CargoPiece | null>;
@@ -123,67 +114,68 @@ export const FTUETutorialOverlay: React.FC<FTUETutorialOverlayProps> = ({
 
           <div className="space-y-1">
             <div className="text-[11px] font-mono-tabular uppercase tracking-widest text-emerald-400 font-semibold">
-              TRAINING COMPLETE
+              CAPTAIN&apos;S BRIEFING COMPLETE
             </div>
-            <h2 className="font-display text-2xl font-bold text-white tracking-wide">
-              CARGO CLEARED! You&apos;re ready, Captain.
+            <h2 className="font-display text-3xl font-bold text-white tracking-wider">
+              SHIPMENT DISPATCHED! You&apos;re ready, Captain.
             </h2>
           </div>
 
-          {/* Built-in Scoring & Level Clearance Breakdown in Tutorial */}
+          {/* Built-in Cargo Tonnage & Port Targets Breakdown */}
           <div className="text-left space-y-2.5 bg-slate-900/90 border border-slate-800 rounded-xl p-3.5">
             <div className="flex items-center gap-1.5 text-xs font-bold text-cyan-400 uppercase tracking-wider">
               <Zap className="w-3.5 h-3.5" />
-              <span>How Scoring Works</span>
+              <span>How Cargo Tonnage Is Logged</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5 text-[11px]">
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-300">Each Tile Placed</span>
-                <span className="font-mono-tabular font-bold text-cyan-300">+15 PTS</span>
+                <span className="text-slate-300">Load Container Cell</span>
+                <span className="font-mono-tabular font-bold text-cyan-300">+15 TONS</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-300">Line Clear</span>
-                <span className="font-mono-tabular font-bold text-emerald-400">220×Lines²</span>
+                <span className="text-slate-300">Dispatch Shipment</span>
+                <span className="font-mono-tabular font-bold text-emerald-400">220×Rows²</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-300">Combo Streak</span>
+                <span className="text-slate-300">Combo Load</span>
                 <span className="font-mono-tabular font-bold text-amber-300">+120×Streak</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
                 <span className="text-slate-300">Gold Anchor Crate</span>
-                <span className="font-mono-tabular font-bold text-amber-400">+180 PTS</span>
+                <span className="font-mono-tabular font-bold text-amber-400">+180 TONS ⚓</span>
               </div>
             </div>
 
             <div className="pt-1 flex items-center gap-1.5 text-xs font-bold text-amber-400 uppercase tracking-wider">
-              <Trophy className="w-3.5 h-3.5" />
-              <span>Score Needed to Clear Each Level</span>
+              <Anchor className="w-3.5 h-3.5" />
+              <span>Tonnage Needed to Clear Each Port</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5 text-[11px] font-mono-tabular">
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans">Levels 1–20</span>
-                <span className="font-bold text-emerald-400">5,000 PTS</span>
+                <span className="text-slate-400 font-sans">Ports 1–20</span>
+                <span className="font-bold text-emerald-400">5,000 TONS</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans">Levels 21–50</span>
-                <span className="font-bold text-emerald-400">10,000 PTS</span>
+                <span className="text-slate-400 font-sans">Ports 21–50</span>
+                <span className="font-bold text-emerald-400">10,000 TONS</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans">Levels 51–80</span>
-                <span className="font-bold text-emerald-400">15,000 PTS</span>
+                <span className="text-slate-400 font-sans">Ports 51–80</span>
+                <span className="font-bold text-emerald-400">15,000 TONS</span>
               </div>
               <div className="p-2 rounded-lg bg-slate-950/70 border border-slate-800 flex items-center justify-between">
-                <span className="text-slate-400 font-sans">Levels 81–100</span>
-                <span className="font-bold text-emerald-400">20,000 PTS</span>
+                <span className="text-slate-400 font-sans">Ports 81–100</span>
+                <span className="font-bold text-emerald-400">20,000 TONS</span>
               </div>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onDismissCelebration}
-            className="w-full py-3.5 px-5 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-slate-950 font-display text-lg font-bold tracking-wider rounded-xl shadow-lg cursor-pointer transition-all"
+            className="w-full py-3.5 px-5 bg-gradient-to-r from-emerald-500 to-emerald-400 hover:from-emerald-400 hover:to-emerald-300 text-slate-950 font-display text-2xl font-bold tracking-wider rounded-xl shadow-lg cursor-pointer transition-all"
           >
-            TAKE COMMAND (TARGET: 5,000 PTS)
+            SET SAIL — PORT 1 (TARGET: 5,000 TONS)
           </button>
         </div>
       </div>
@@ -192,22 +184,20 @@ export const FTUETutorialOverlay: React.FC<FTUETutorialOverlayProps> = ({
 
   const tooltipCopy =
     step === 1
-      ? 'Drag containers onto the deck (+15 PTS per block tile!)'
+      ? 'Drag containers onto the deck — green locks mean a row dispatches!'
       : step === 2
-      ? 'Green locks mean a line will clear (+220×Lines² + 180 PTS per Gold Anchor!)'
-      : 'Drop to clear the line! Reach 5,000 PTS to clear Levels 1–20!';
+      ? 'Green locks mean a shipment row will dispatch to sea!'
+      : 'Drop the container to dispatch the shipment row!';
 
   return (
     <div className="fixed inset-0 z-[60] pointer-events-none flex flex-col justify-between items-center py-14 px-4">
-      {/* Top Floating Instruction Banner */}
       <div className="mt-2 px-5 py-3 rounded-2xl bg-slate-950/95 border-2 border-amber-400 shadow-2xl flex items-center gap-3 max-w-sm">
         <div className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-mono-tabular text-xs font-extrabold shrink-0">
-          STEP {step}/3
+          BRIEFING {step}/3
         </div>
         <div className="text-xs sm:text-sm font-semibold text-white">{tooltipCopy}</div>
       </div>
 
-      {/* Animated Ghost Hand Dragging Guide from Dock Slot 0 up to Target Board Socket */}
       <div className="relative w-full max-w-md h-48 flex items-center justify-center">
         <style>{`
           @keyframes ftueGhostDrag {
