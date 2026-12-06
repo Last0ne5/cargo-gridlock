@@ -42,7 +42,7 @@ jobs:
       - name: Auto-Increment Version Code & Build Signed AAB (com.amitsolanki.cargogridlock)
         working-directory: ./android
         run: |
-          VER_CODE=$((10 + ${{ github.run_number }}))
+          VER_CODE=$((100 + ${{ github.run_number }}))
           sed -i "s/versionCode [0-9]*/versionCode $VER_CODE/" app/build.gradle
           sed -i "s/versionName \"[^\"]*\"/versionName \"1.0.$VER_CODE\"/" app/build.gradle
           chmod +x gradlew
@@ -58,4 +58,5 @@ jobs:
           name: cargo-gridlock-playstore-aab
           path: |
             android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/mapping/release/mapping.txt
             android/upload_certificate.pem

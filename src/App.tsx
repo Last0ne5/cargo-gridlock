@@ -1323,6 +1323,94 @@ export default function App() {
       ? 'skin_titanium'
       : progression.activeSkin;
 
+  const legalQueryParam = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('legal');
+  }, []);
+
+  if (legalQueryParam === 'terms' || legalQueryParam === 'privacy') {
+    const isTerms = legalQueryParam === 'terms';
+    return (
+      <main className="min-h-screen w-full bg-[#0B1220] text-slate-200 px-5 py-10 overflow-y-auto">
+        <div className="max-w-2xl mx-auto bg-[#141C2B] border border-slate-700 rounded-2xl p-7 space-y-5 shadow-2xl">
+          <h1 className="font-display text-3xl font-bold text-amber-400 tracking-wider">
+            {isTerms
+              ? 'TERMS OF SERVICE — CARGO GRIDLOCK'
+              : 'PRIVACY POLICY — CARGO GRIDLOCK'}
+          </h1>
+          <div className="text-xs text-slate-400">
+            Effective Date: December 4, 2026 · Package ID: com.amitsolanki.cargogridlock
+          </div>
+
+          {isTerms ? (
+            <div className="space-y-4 text-sm leading-relaxed text-slate-300">
+              <p>
+                Welcome to <strong>Cargo Gridlock</strong> (&ldquo;the Game&rdquo;). By
+                downloading, installing, or playing the Game, you agree to these Terms of
+                Service (&ldquo;Shipping Terms&rdquo;).
+              </p>
+              <h2 className="font-bold text-amber-300">1. License to Play</h2>
+              <p>
+                We grant you a personal, non-exclusive, non-transferable, revocable
+                license to install and play Cargo Gridlock for personal, non-commercial
+                entertainment.
+              </p>
+              <h2 className="font-bold text-amber-300">
+                2. Virtual Items &amp; Harbor Credits (HC)
+              </h2>
+              <p>
+                The Game includes virtual items such as Harbor Credits (HC), Dock
+                Equipment boosters, and Container Skins. Virtual items have no real-world
+                monetary value and cannot be exchanged for cash.
+              </p>
+              <h2 className="font-bold text-amber-300">
+                3. Subscriptions &amp; In-App Purchases
+              </h2>
+              <p>
+                Optional purchases and subscriptions (such as the Harbor Master Pass) are
+                billed through Google Play and auto-renew unless cancelled in your Google
+                Play account settings.
+              </p>
+              <h2 className="font-bold text-amber-300">4. Contact</h2>
+              <p>
+                Questions or support: <span className="text-emerald-400">hikersadda@gmail.com</span>
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4 text-sm leading-relaxed text-slate-300">
+              <p>
+                <strong>Cargo Gridlock</strong> is a single-player maritime spatial
+                block-puzzle game. We respect your privacy and protect your data.
+              </p>
+              <h2 className="font-bold text-amber-300">
+                1. Data Stored Locally on Your Device
+              </h2>
+              <p>
+                Your gameplay progress—including Port completions, Cargo Tonnage scores,
+                Captain&apos;s Rank, Cargo Manifest collection, Voyage Streak, and Harbor
+                Credits (HC)—is stored locally on your device. No user account or personal
+                identity information is required to play.
+              </p>
+              <h2 className="font-bold text-amber-300">2. Advertising</h2>
+              <p>
+                The Game may display optional rewarded or interstitial advertisements
+                (Google AdMob), which may use standard device advertising identifiers
+                solely to serve and measure ads in compliance with Google Play policies.
+              </p>
+              <h2 className="font-bold text-amber-300">3. Data Deletion &amp; Contact</h2>
+              <p>
+                You can delete all local game data at any time by clearing the app&apos;s
+                storage or uninstalling the app. Contact:{' '}
+                <span className="text-emerald-400">hikersadda@gmail.com</span>
+              </p>
+            </div>
+          )}
+        </div>
+      </main>
+    );
+  }
+
   // ============================================================================
   // SECTION 14 — FIRST-LAUNCH LEGAL GATE (MUST BLOCK EVERYTHING UNTIL ACCEPTED)
   // ============================================================================
